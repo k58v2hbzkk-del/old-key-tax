@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Old Key Tax · try to cheat it</title><link rel="stylesheet" href="../app/style.css?v=5">
+<style>.try{border-top:1px solid var(--line);padding:12px 0}.try:first-child{border-top:0}.try b{display:block}.try .r{font-size:14px;margin-top:4px}</style></head>
+<body><main>
+<nav><a href="../">Home</a><a href="../claim/">Claim</a></nav>
+<h1>Try to <em>cheat</em> it</h1>
+<p class="lead">Each attempt below is sent to the live Old Key Tax contract on X Layer mainnet as a test call: the contract runs it for real and answers, but nothing is saved and nothing costs anything. No wallet needed.</p>
+<div class="card"><button id="go">Run every attempt</button><div id="sum" class="msg"></div></div>
+<div class="card" id="list"></div>
+<div class="card">
+  <h2>What about splitting coins across many wallets?</h2>
+  <p class="sub">Each holder's share is their balance divided by the total, so ten wallets holding 10 each get exactly what one wallet holding 100 gets. Splitting earns nothing extra. Each wallet is still checked on its own: every old-key wallet in the split loses half.</p>
+</div>
+</main>
+<script type="module">
+import { pub, read, attempt, tree, abi, TAX, EXPLORER, short, okb, decodeFunctionData, decodeEventLog } from '../app/okt.js?v=5';
+import { slh } from '../app/pq.js?v=4';
+const $ = (id) => document.getElementById(id);
+const LIST = '../lists/pq-test-pool-day1.json';
+const CLAIM_TX = '0x8190517c5a04853f939e0547dd23bba573ebe5835ff606ba1b913b09ca2b0139';
+const STRANGER = '0x000000000000000000000000000000000000bEEF';
+const rnd32 = () => slh.toHex(crypto.getRandomValues(new Uint8Array(32)));
+
+const tries = [
+  { t: 'Post a fake daily list signed by a brand-new quantum key', want: 'BadSignature', run: async (c) => {
+      const k = slh.generate(); const root = rnd32(); const day = c.next;
+      const dg = await read('dayDigest', [c.coin, day, root, 0n, 0n]);
+      return attempt('postDay', [c.coin, day, root, 0n, 0n, slh.toHex(slh.sign(k.secretKey, slh.fromHex(dg, 32)))], STRANGER); } },
+  { t: 'Post a list from the owner\'s wallet with no quantum signature', want: 'BadSignature', run: (c) => attempt('postDay', [c.coin, c.next, rnd32(), 0n, 0n, '0x'], c.owner) },
+  { t: 'Reuse the real day 1 signature to post day ' + '2', want: 'BadSignature', run: (c) => attempt('postDay', [c.coin, c.next, c.d.root, c.args[3], c.args[4], c.sig], STRANGER) },
+  { t: 'Reuse the real signature but raise the amount', want: 'BadSignature', run: (c) => attempt('postDay', [c.coin, c.next, c.d.root, c.args[3] * 100n, c.args[4], c.sig], STRANGER) },
+  { t: 'Take over the quantum key using the owner\'s ordinary wallet', want: 'BadSignature', run: (c) => attempt('setPqKey', [rnd32(), '0x'], c.owner) },
+  { t: 'Claim another wallet\'s reward with its real proof', want: 'BadProof', run: (c) => attempt('claim', [c.coin, c.d.day, BigInt(c.e.share), BigInt(c.e.bonus), c.proof], STRANGER) },
+  { t: 'Claim a bigger share than the list gives', want: 'BadProof', run: (c) => attempt('claim', [c.coin, c.d.day, BigInt(c.e.share) * 10n, BigInt(c.e.bonus), c.proof], STRANGER) },
+  { t: 'Claim the same reward twice', want: 'AlreadyClaimed', run: (c) => attempt('claim', [c.coin, c.d.day, BigInt(c.e.share), BigInt(c.e.bonus), c.proof], c.e.account) },
+];
+
+function row(i, title, html) { return `<div class="try" id="t${i}"><b>${title}</b><div class="r">${html}</div></div>`; }
+$('list').innerHTML = tries.map((x, i) => row(i, x.t, '<span class="dim">not run yet</span>')).join('') +
+  row('h', 'Keep the old key and still get the full reward', '<span class="dim">not run yet</span>');
+
+$('go').onclick = async () => {
+  $('go').disabled = true; $('sum').textContent = 'Reading the live contract…';
+  try {
+    const d = await (await fetch(LIST, { cache: 'no-store' })).json();
+    const tx = await pub.getTransaction({ hash: d.tx });
+    const { args } = decodeFunctionData({ abi, data: tx.input });
+    const [, , , lastDay] = await read('pools', [d.coin]);
+    const c = { d, args, sig: args[5], coin: d.coin, next: Number(lastDay) + 1, owner: await read('owner'), e: d.entries[0], proof: tree.buildDay(d.coin, d.day, d.entries).proof(0) };
+    let pass = 0;
+    for (let i = 0; i < tries.length; i++) {
+      document.querySelector(`#t${i} .r`).innerHTML = '<span class="dim">running…</span>';
+      const r = await tries[i].run(c);
+      const good = !r.ok && r.reason === tries[i].want; if (good) pass++;
+      document.querySelector(`#t${i} .r`).innerHTML = good ? `<span class="ok">Refused ✓</span> <span class="dim">contract said ${r.reason}</span>` : `<span class="bad">${r.ok ? 'Accepted ✗' : 'Refused for an unexpected reason: ' + r.reason}</span>`;
+    }
+    // Old key: read the real mainnet claim and the live upgrade record.
+    const rc = await pub.getTransactionReceipt({ hash: CLAIM_TX });
+    const log = rc.logs.map((l) => { try { return decodeEventLog({ abi, data: l.data, topics: l.topics }); } catch { return null; } }).find((x) => x && x.eventName === 'Claimed');
+    const up = await read('isUpgraded', [log.args.account]);
+    const half = !log.args.upgraded && log.args.paid === log.args.forfeited; if (half) pass++;
+    document.querySelector('#th .r').innerHTML = (half ? '<span class="ok">Refused ✓</span> ' : '<span class="bad">✗</span> ') +
+      `<span class="dim">real claim <a href="${EXPLORER}/tx/${CLAIM_TX}" target="_blank">${short(CLAIM_TX)}</a>: wallet ${short(log.args.account)} on the old key was paid ${okb(log.args.paid)} and ${okb(log.args.forfeited)} went to the bonus pot. X Layer says this wallet is ${up ? 'now upgraded' : 'still on the old key'}.</span>`;
+    $('sum').innerHTML = `<b class="${pass === tries.length + 1 ? 'ok' : 'bad'}">${pass} of ${tries.length + 1} attempts refused</b> by contract <a href="${EXPLORER}/address/${TAX}" target="_blank">${short(TAX)}</a> on X Layer mainnet.`;
+  } catch (e) { $('sum').textContent = 'Stopped: ' + (e.shortMessage || e.message || e); }
+  $('go').disabled = false;
+};
+</script>
+</body></html>

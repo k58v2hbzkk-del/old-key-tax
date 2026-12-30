@@ -1,8 +1,8 @@
 // Shared code for the Old Key Tax pages: chain, contract, wallet connection, daily list rules.
-import { createPublicClient, createWalletClient, custom, http, fallback, parseAbi, keccak256, encodeAbiParameters, concat, getAddress, parseEther, formatEther } from './viem.js?v=4';
+import { createPublicClient, createWalletClient, custom, http, fallback, parseAbi, keccak256, encodeAbiParameters, concat, getAddress, parseEther, formatEther, decodeFunctionData, decodeEventLog, ContractFunctionRevertedError, BaseError } from './viem.js?v=5';
 import { makeTree } from './tree.js?v=4';
 
-export { getAddress, parseEther, formatEther };
+export { getAddress, parseEther, formatEther, decodeFunctionData, decodeEventLog };
 export const TAX = '0x662efd1e34b744d7a28eea3d74fbdfdb758b7549';
 export const EXPLORER = 'https://web3.okx.com/explorer/x-layer';
 export const chain = { id: 196, name: 'X Layer', nativeCurrency: { name: 'OKB', symbol: 'OKB', decimals: 18 }, rpcUrls: { default: { http: ['https://rpc.xlayer.tech'] } } };
@@ -19,8 +19,11 @@ export const abi = parseAbi([
   'function days_(address, uint32) view returns (bytes32 root, uint64 deadline, uint256 left)',
   'function claimed(address, uint32, address) view returns (bool)',
   'function owner() view returns (address)',
+  'event Claimed(address indexed coin, uint32 indexed day, address indexed account, bool upgraded, uint256 paid, uint256 forfeited)',
+  'error NotOwner()', 'error NothingSent()', 'error DayNotNew()', 'error TooMuch()', 'error NoSuchDay()', 'error AlreadyClaimed()',
+  'error BadProof()', 'error ClaimWindowClosed()', 'error ClaimWindowOpen()', 'error PayFailed()', 'error NoPqKey()', 'error BadSignature()',
 ]);
-export const pub = createPublicClient({ chain, transport: fallback([http('https://rpc.xlayer.tech'), http('https://xlayerrpc.okx.com')]) });
+export const pub = createPublicClient({ chain, pollingInterval: 1500, transport: fallback([http('https://rpc.xlayer.tech'), http('https://xlayerrpc.okx.com')]) });
 export const read = (functionName, args = [], address = TAX) => pub.readContract({ address, abi, functionName, args });
 export const tree = makeTree({ keccak256, encodeAbiParameters, concat });
 
@@ -49,3 +52,12 @@ export async function send(wallet, functionName, args, value, address = TAX) {
 }
 export const txLink = (h) => `<a href="${EXPLORER}/tx/${h}" target="_blank">${short(h)}</a>`;
 export const errText = (e) => (e && (e.shortMessage || e.message)) || String(e);
+
+// Run a call against the live contract without sending anything, and return the contract's refusal reason.
+export async function attempt(functionName, args, account) {
+  try { await pub.simulateContract({ address: TAX, abi, functionName, args, account }); return { ok: true }; }
+  catch (e) {
+    const r = e instanceof BaseError ? e.walk((x) => x instanceof ContractFunctionRevertedError) : null;
+    return { ok: false, reason: (r && r.data && r.data.errorName) || (e.shortMessage || e.message || String(e)).slice(0, 120) };
+  }
+}
