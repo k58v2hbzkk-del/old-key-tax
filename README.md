@@ -14,6 +14,15 @@ Built for the X Layer × Pump.fun Post-Quantum Ecosystem Hackathon. Work in prog
 - Reads X Layer's EoaPolicy at `0x97cfa1f04861fec1d3093caae908261fbe4e61ae`
 - Website and free wallet checker: https://k58v2hbzkk-del.github.io/old-key-tax/
 
+## Proof on X Layer mainnet: post-quantum version (test pool)
+
+| Step | Transaction |
+|---|---|
+| Deploy `0x662e…7549` | `0xe412b0b45f59d87d7b58f327c22b96ed924686becf0bb9eabc4…` |
+| Post day 1 list, approved by an SLH-DSA signature (key `0xccfa…d497`) that X Layer's verifier precompile checked | [0xb7e9…b395](https://web3.okx.com/explorer/x-layer/tx/0xb7e94edfd2eaa3a1a7605753f4d774bef2ab7c01985aa08cbb9e21f34dfbb395) |
+
+List: [`lists/pq-test-pool-day1.json`](lists/pq-test-pool-day1.json).
+
 ## Proof on X Layer mainnet: first version (test pool)
 
 A test pool funded by the owner, with the owner's own wallet as the only holder. That wallet is still on the old key, so the contract paid exactly half and moved the other half to the bonus pot.
