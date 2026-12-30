@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Old Key Tax · control</title><link rel="stylesheet" href="../app/style.css"></head>
+<body><main>
+<nav><a href="../">Home</a><a href="../claim/">Claim</a></nav>
+<h1>Old Key Tax · <em>control</em></h1>
+<p class="lead">For coin creators and the list operator. Open in the OKX Wallet app's browser. Every action shows in your wallet before you sign.</p>
+
+<div class="card">
+  <button id="connect">Connect wallet</button>
+  <div class="msg" id="who"></div>
+</div>
+
+<div class="card">
+  <h2>1 · Pick the coin</h2>
+  <p class="sub">The X Layer address of the coin whose holders get the rewards.</p>
+  <input id="coin" placeholder="Coin address 0x…" autocomplete="off" autocapitalize="off" spellcheck="false">
+  <button class="ghost" id="load">Show this coin's pool</button>
+  <div id="pool" class="msg"></div>
+</div>
+
+<div class="card">
+  <h2>2 · Fund the pool</h2>
+  <p class="sub">Send OKB for this coin's holders. 3% goes to Old Key Tax, the rest to holders.</p>
+  <input id="amt" inputmode="decimal" placeholder="Amount in OKB, e.g. 0.001">
+  <button id="fund" disabled>Fund (you will sign)</button>
+  <div id="fundMsg" class="msg"></div>
+</div>
+
+<div class="card">
+  <h2>3 · Post today's list</h2>
+  <p class="sub">One holder per line: wallet, then their share in OKB. Upgraded wallets in the list also split the bonus allowed today.</p>
+  <textarea id="list" placeholder="0xabc… 0.0005&#10;0xdef… 0.0003" autocapitalize="off" spellcheck="false"></textarea>
+  <button class="ghost" id="preview">Check the list</button>
+  <div id="prevMsg" class="msg"></div>
+  <button id="post" disabled>Post the list (you will sign)</button>
+  <div id="postMsg" class="msg"></div>
+  <div id="out" hidden>
+    <p class="sub">Posted. Copy this and send it to Claude, so it is published for holders and anyone can check it.</p>
+    <pre id="json"></pre>
+    <button class="ghost" id="copy">Copy the list</button>
+  </div>
+</div>
+</main>
+<script type="module">
+import { connect, read, send, addr, short, okb, parseEther, tree, txLink, errText, TAX } from '../app/okt.js';
+const $ = (id) => document.getElementById(id);
+let me = null, wallet = null, plan = null;
+
+$('connect').onclick = async () => {
+  try {
+    ({ account: me, wallet } = await connect());
+    const [owner, op] = await Promise.all([read('owner'), read('operator')]);
+    $('who').innerHTML = `Connected ${short(me)} · ${me === owner ? '<span class="ok">owner ✓</span>' : 'not owner'} · ${me === op ? '<span class="ok">list operator ✓</span>' : '<span class="dim">not the list operator (you can still fund)</span>'}`;
+    $('fund').disabled = false;
+  } catch (e) { $('who').textContent = errText(e); }
+};
+
+async function pool() {
+  const coin = addr($('coin').value); if (!coin) throw new Error('Paste a valid coin address first.');
+  const [open, bonus, funded, lastDay] = await read('pools', [coin]);
+  return { coin, open, bonus, funded, lastDay: Number(lastDay) };
+}
+$('load').onclick = async () => {
+  try {
+    const p = await pool();
+    $('pool').innerHTML = `Ready to share: <span class="gold">${okb(p.open)}</span>\nBonus pot: ${okb(p.bonus)} (today at most ${okb(p.bonus / 7n)})\nFunded in total: ${okb(p.funded)}\nDays posted: ${p.lastDay}`;
+  } catch (e) { $('pool').textContent = errText(e); }
+};
+
+$('fund').onclick = async () => {
+  try {
+    const coin = addr($('coin').value); if (!coin) throw new Error('Paste a valid coin address first.');
+    const v = parseEther(($('amt').value || '').trim()); if (v <= 0n) throw new Error('Enter an amount.');
+    $('fundMsg').textContent = 'Check your wallet…';
+    const h = await send(wallet, 'fund', [coin], v);
+    $('fundMsg').innerHTML = `<span class="ok">Funded ✓</span> ${txLink(h)}`; $('load').click();
+  } catch (e) { $('fundMsg').textContent = errText(e); }
+};
+
+$('preview').onclick = async () => {
+  plan = null; $('post').disabled = true;
+  try {
+    const p = await pool();
+    const rows = $('list').value.split('\n').map((l) => l.trim()).filter(Boolean);
+    if (!rows.length) throw new Error('Add at least one line.');
+    const seen = new Set(); const entries = [];
+    for (const r of rows) {
+      const [w, a] = r.split(/[\s,]+/); const account = addr(w);
+      if (!account) throw new Error('Not a wallet: ' + w);
+      if (seen.has(account)) throw new Error('Listed twice: ' + w); seen.add(account);
+      entries.push({ account, share: parseEther(a || '0'), bonus: 0n });
+    }
+    const ups = await Promise.all(entries.map((e) => read('isUpgraded', [e.account])));
+    const cap = p.bonus / 7n; const n = BigInt(ups.filter(Boolean).length);
+    if (n > 0n) entries.forEach((e, i) => { if (ups[i]) e.bonus = cap / n; });
+    const d = tree.buildDay(p.coin, p.lastDay + 1, entries);
+    if (d.shares > p.open) throw new Error(`The list gives out ${okb(d.shares)} but only ${okb(p.open)} is ready to share.`);
+    plan = { p, entries, d, day: p.lastDay + 1 };
+    $('prevMsg').innerHTML = `Day ${plan.day} · ${entries.length} holders · shares ${okb(d.shares)} · bonus ${okb(d.bonus)}\n` +
+      entries.map((e, i) => `${short(e.account)} ${okb(e.share)} ${ups[i] ? '<span class="ok">upgraded → full + bonus</span>' : '<span class="bad">old key → gets half</span>'}`).join('\n');
+    $('post').disabled = !wallet;
+    if (!wallet) $('prevMsg').innerHTML += '\nConnect the operator wallet to post.';
+  } catch (e) { $('prevMsg').textContent = errText(e); }
+};
+
+$('post').onclick = async () => {
+  try {
+    const { p, entries, d, day } = plan; $('postMsg').textContent = 'Check your wallet…';
+    const h = await send(wallet, 'postDay', [p.coin, day, d.root, d.shares, d.bonus]);
+    $('postMsg').innerHTML = `<span class="ok">Posted ✓</span> ${txLink(h)}`;
+    const out = { contract: TAX, coin: p.coin, day, root: d.root, tx: h, entries: entries.map((e) => ({ account: e.account, share: e.share.toString(), bonus: e.bonus.toString() })) };
+    $('json').textContent = JSON.stringify(out); $('out').hidden = false; $('post').disabled = true;
+  } catch (e) { $('postMsg').textContent = errText(e); }
+};
+$('copy').onclick = async () => { try { await navigator.clipboard.writeText($('json').textContent); $('copy').textContent = 'Copied ✓'; } catch {} };
+</script>
+</body></html>

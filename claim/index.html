@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Old Key Tax · claim</title><link rel="stylesheet" href="../app/style.css"></head>
+<body><main>
+<nav><a href="../">Home</a><a href="../run/">Control</a></nav>
+<h1>Claim your <em>reward</em></h1>
+<p class="lead">If you already hold a coin that uses Old Key Tax, your daily rewards are here. Upgraded wallets get the full amount. Wallets still on the old key get half.</p>
+
+<div class="card">
+  <button id="connect">Connect wallet to claim</button>
+  <p class="sub" style="margin:12px 0 8px">Or just look up any wallet:</p>
+  <input id="w" placeholder="0x… or XKO… wallet" autocomplete="off" autocapitalize="off" spellcheck="false">
+  <button class="ghost" id="look">Look up</button>
+  <div id="status" class="msg"></div>
+</div>
+<div class="card"><h2>Rewards</h2><div id="list" class="msg">Connect or look up a wallet.</div></div>
+</main>
+<script type="module">
+import { connect, read, send, addr, short, okb, tree, txLink, errText, EXPLORER } from '../app/okt.js';
+const $ = (id) => document.getElementById(id);
+let wallet = null;
+
+async function loadDays() {
+  const idx = await (await fetch('../lists/index.json', { cache: 'no-store' })).json();
+  return Promise.all(idx.map(async (f) => (await fetch('../lists/' + f, { cache: 'no-store' })).json()));
+}
+
+async function show(account) {
+  $('list').textContent = 'Reading X Layer…';
+  const [days, up] = await Promise.all([loadDays(), read('isUpgraded', [account])]);
+  $('status').innerHTML = `${short(account)} is ${up ? '<span class="ok">upgraded ✓ — full rewards</span>' : '<span class="bad">still on the old key — half rewards</span>'}`;
+  const rows = [];
+  for (const d of days) {
+    const i = d.entries.findIndex((e) => e.account.toLowerCase() === account.toLowerCase());
+    if (i < 0) continue;
+    const e = d.entries[i]; const share = BigInt(e.share), bonus = BigInt(e.bonus);
+    const [[root, deadline], done] = await Promise.all([read('days_', [d.coin, d.day]), read('claimed', [d.coin, d.day, account])]);
+    const built = tree.buildDay(d.coin, d.day, d.entries);
+    const honest = built.root === root;
+    const get = up ? share + bonus : share / 2n;
+    const late = Date.now() / 1000 > Number(deadline);
+    rows.push({ d, i, e, built, html:
+      `<div class="claim"><b class="big">${okb(get)}</b>` +
+      `Coin ${short(d.coin)} · day ${d.day} · list ${honest ? '<span class="ok">matches the chain ✓</span>' : '<span class="bad">does not match the chain</span>'}\n` +
+      (up ? `Full share ${okb(share)} + bonus ${okb(bonus)}` : `Your share is ${okb(share)}, but the old key keeps you at half. Upgrade before claiming to get it all.`) + '\n' +
+      (done ? '<span class="ok">Claimed ✓</span>' : late ? '<span class="dim">Claim window closed</span>' : wallet && honest ? `<button data-k="${rows.length}">Claim ${okb(get)}</button>` : '<span class="dim">Connect this wallet to claim</span>') + '</div>' });
+  }
+  $('list').innerHTML = rows.length ? rows.map((r) => r.html).join('') : 'No rewards for this wallet yet.';
+  $('list').querySelectorAll('button[data-k]').forEach((b) => b.onclick = async () => {
+    const r = rows[Number(b.dataset.k)]; b.disabled = true; b.textContent = 'Check your wallet…';
+    try { const h = await send(wallet, 'claim', [r.d.coin, r.d.day, BigInt(r.e.share), BigInt(r.e.bonus), r.built.proof(r.i)]); b.outerHTML = `<span class="ok">Claimed ✓</span> ${txLink(h)}`; }
+    catch (e) { b.disabled = false; b.textContent = 'Try again'; $('status').textContent = errText(e); }
+  });
+}
+$('connect').onclick = async () => { try { const c = await connect(); wallet = c.wallet; $('w').value = c.account; await show(c.account); } catch (e) { $('status').textContent = errText(e); } };
+$('look').onclick = async () => { const a = addr($('w').value); if (!a) { $('status').textContent = 'Not a wallet address.'; return; } try { await show(a); } catch (e) { $('status').textContent = errText(e); } };
+</script>
+</body></html>
