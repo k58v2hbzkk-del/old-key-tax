@@ -18,6 +18,7 @@
   <div class="kv"><b>Key the contract trusts</b><span id="pqChain">—</span></div>
   <button class="ghost" id="pqNew">Make a new key</button>
   <button class="ghost" id="pqRestore">Restore from backup code</button>
+  <button class="ghost" id="pqShow">Show my backup code again</button>
   <div id="pqBackup" hidden>
     <p class="sub" style="margin-top:12px"><b class="bad">Save this backup code somewhere private now.</b> Anyone with it can approve lists. If this phone forgets the key, it is the only way back. Never paste it in a chat.</p>
     <pre id="pqCode"></pre>
@@ -89,6 +90,11 @@ $('pqNew').onclick = () => {
   const seed = crypto.getRandomValues(new Uint8Array(48)); pq = slh.keygenFromSeed(seed);
   try { localStorage.setItem(SEED_KEY, slh.toHex(seed)); } catch {}
   $('pqCode').textContent = slh.toHex(seed); $('pqBackup').hidden = false; showKey();
+};
+$('pqShow').onclick = () => {
+  let h = null; try { h = localStorage.getItem(SEED_KEY); } catch {}
+  if (!h) { $('pqMsg').textContent = 'No key on this phone.'; return; }
+  $('pqCode').textContent = h; $('pqBackup').hidden = false;
 };
 $('pqCopy').onclick = async () => { try { await navigator.clipboard.writeText($('pqCode').textContent); $('pqCopy').textContent = 'Copied ✓'; } catch {} };
 $('pqSaved').onclick = () => { $('pqBackup').hidden = true; $('pqCode').textContent = ''; };
