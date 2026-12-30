@@ -7,6 +7,8 @@
 <p class="lead">Reads every transfer of a coin straight from X Layer, picks random check times in the last 24 hours, and gives each holder a share by the lowest balance they held at those checks. Anyone can run this page and get the same list. Nothing to sign.</p>
 
 <div class="card">
+  <button class="ghost" id="find" style="margin:0 0 12px">Find a new active coin for me</button>
+  <div id="found" class="msg" style="margin-bottom:10px"></div>
   <label>Coin on X Layer</label>
   <input id="coin" value="0x5c8a4613fb70f5e685e714fef1f14dee82b88ee0" autocomplete="off" autocapitalize="off" spellcheck="false">
   <label>Start reading from block (optional: leave empty to find when the coin was made)</label>
@@ -37,9 +39,9 @@ const hex = (n) => '0x' + n.toString(16);
 
 async function retry(fn, n = 4) { let e; for (let i = 0; i < n; i++) { try { return await fn(); } catch (x) { e = x; await new Promise((r) => setTimeout(r, 400 * (i + 1))); } } throw e; }
 
-async function findStart(coin, latest) {
+async function findStart(coin, latest, low = 0) {
   // Binary search for the first block where the coin has code.
-  let lo = 0, hi = latest;
+  let lo = low, hi = latest;
   const has = async (b) => { const c = await retry(() => pub.getCode({ address: coin, blockNumber: BigInt(b) })); return !!c && c !== '0x'; };
   if (!(await has(latest))) throw new Error('No coin contract at that address on X Layer.');
   while (lo < hi) { const mid = Math.floor((lo + hi) / 2); if (await has(mid)) hi = mid; else lo = mid + 1; say('Finding when the coin was made… block ' + mid.toLocaleString()); }
@@ -64,6 +66,34 @@ async function scan(coin, from, to) {
 }
 
 $('stop').onclick = () => { stop = true; };
+
+// Look at the last ~hour of X Layer, count transfers per coin, and keep coins made in the last two days.
+const ERC20 = [{ name: 'symbol', type: 'function', stateMutability: 'view', inputs: [], outputs: [{ type: 'string' }] }, { name: 'name', type: 'function', stateMutability: 'view', inputs: [], outputs: [{ type: 'string' }] }];
+let young = {};
+$('find').onclick = async () => {
+  $('find').disabled = true; $('found').textContent = 'Looking at the last hour of X Layer…';
+  try {
+    const latest = Number(await pub.getBlockNumber()) - 5; const tally = new Map(); const N = 36;
+    for (let k = 0; k < N; k += PAR) {
+      await Promise.all(Array.from({ length: Math.min(PAR, N - k) }, async (_, j) => {
+        const hi = latest - (k + j) * WIN, lo = hi - WIN + 1;
+        const logs = await retry(() => pub.request({ method: 'eth_getLogs', params: [{ fromBlock: hex(lo), toBlock: hex(hi), topics: [TRANSFER_TOPIC] }] }));
+        for (const l of logs) if (l.topics.length === 3) tally.set(l.address.toLowerCase(), (tally.get(l.address.toLowerCase()) || 0) + 1);
+      }));
+      $('found').textContent = `Looking at the last hour of X Layer… ${Math.round((k + PAR) / N * 100)}%`;
+    }
+    const top = [...tally].sort((a, b) => b[1] - a[1]).slice(0, 25); const twoDays = latest - 2 * DAY; const out = [];
+    for (const [a, n] of top) {
+      const old = await retry(() => pub.getCode({ address: a, blockNumber: BigInt(twoDays) })).catch(() => 'x');
+      if (old && old !== '0x') continue;
+      const [sym, nm] = await Promise.all(['symbol', 'name'].map((f) => pub.readContract({ address: a, abi: ERC20, functionName: f }).catch(() => '?')));
+      out.push({ a, n, sym, nm }); young[a] = twoDays;
+    }
+    $('found').innerHTML = out.length ? 'Coins made in the last 2 days, busiest first. Tap one:\n' + out.map((c) => `<a href="#" data-a="${c.a}">${c.sym} · ${c.nm}</a> <span class="dim">${c.n} transfers in the last hour · ${short(c.a)}</span>`).join('\n') : 'No coin made in the last 2 days was traded in the last hour. Try again later.';
+    $('found').querySelectorAll('a[data-a]').forEach((x) => x.onclick = (ev) => { ev.preventDefault(); $('coin').value = x.dataset.a; $('from').value = ''; $('found').innerHTML += '\n<span class="ok">Picked ' + x.textContent + '. Now tap Count holders.</span>'; });
+  } catch (e) { $('found').textContent = 'Could not look: ' + (e.shortMessage || e.message || e); }
+  $('find').disabled = false;
+};
 $('go').onclick = async () => {
   stop = false; $('go').disabled = true; $('stop').hidden = false; $('res').hidden = true;
   try {
@@ -82,7 +112,7 @@ $('go').onclick = async () => {
       start = balancesAt(cache.balances, cache.recent.filter((t) => t.block >= dayStartC));
       all = today; var dayStart = dayStartC;
     } else {
-      from = Number($('from').value || 0) || await findStart(coin, end);
+      from = Number($('from').value || 0) || await findStart(coin, end, young[coin.toLowerCase()] || 0);
       var dayStart = Math.max(from, end - DAY + 1);
       say(`Coin made at block ${from.toLocaleString()}. Reading ${Math.ceil((end - from + 1) / WIN).toLocaleString()} chunks of history…`);
       all = await scan(coin, from, end);
