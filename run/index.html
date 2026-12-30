@@ -64,8 +64,16 @@ import { connect, read, send, addr, short, okb, parseEther, tree, txLink, errTex
 import { slh } from '../app/pq.js?v=4';
 const $ = (id) => document.getElementById(id);
 let me = null, wallet = null, plan = null, pq = null;
-const SEED_KEY = 'oldKeyTax.pqSeed.' + TAX;
-function loadKey() { try { const h = localStorage.getItem(SEED_KEY); if (h) pq = slh.keygenFromSeed(slh.fromHex(h, 48)); } catch {} }
+const SEED_KEY = 'oldKeyTax.pqSeed';
+// Earlier versions stored the key under a name that included the contract address; pick it up from there too.
+function loadKey() {
+  try {
+    let h = localStorage.getItem(SEED_KEY);
+    if (!h) for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith(SEED_KEY + '.')) { h = localStorage.getItem(k); localStorage.setItem(SEED_KEY, h); break; } }
+    if (h) pq = slh.keygenFromSeed(slh.fromHex(h, 48));
+  } catch {}
+}
+const cleanCode = (t) => { const h = String(t || '').replace(/^\s*0x/i, '').replace(/[^0-9a-f]/gi, ''); if (h.length !== 96) throw new Error('length ' + h.length); return '0x' + h.toLowerCase(); };
 async function showKey() {
   $('pqLocal').innerHTML = pq ? '<span class="gold">' + slh.toHex(pq.publicKey).slice(0, 14) + '…</span>' : 'none';
   try {
@@ -85,9 +93,9 @@ $('pqNew').onclick = () => {
 $('pqCopy').onclick = async () => { try { await navigator.clipboard.writeText($('pqCode').textContent); $('pqCopy').textContent = 'Copied ✓'; } catch {} };
 $('pqSaved').onclick = () => { $('pqBackup').hidden = true; $('pqCode').textContent = ''; };
 $('pqRestore').onclick = () => {
-  const h = (prompt('Paste your backup code') || '').trim(); if (!h) return;
-  try { pq = slh.keygenFromSeed(slh.fromHex(h, 48)); localStorage.setItem(SEED_KEY, h); showKey(); $('pqMsg').innerHTML = '<span class="ok">Key restored ✓</span>'; }
-  catch (e) { $('pqMsg').textContent = 'That backup code is not valid.'; }
+  const raw = prompt('Paste your backup code'); if (!raw) return;
+  try { const h = cleanCode(raw); pq = slh.keygenFromSeed(slh.fromHex(h, 48)); localStorage.setItem(SEED_KEY, h); showKey(); $('pqMsg').innerHTML = '<span class="ok">Key restored ✓</span>'; }
+  catch (e) { $('pqMsg').textContent = 'That backup code is not valid (' + e.message + '). It should be 0x followed by 96 letters and numbers.'; }
 };
 $('pqSet').onclick = async () => {
   try { $('pqMsg').textContent = 'Check your wallet…'; const h = await send(wallet, 'setPqKey', [slh.toHex(pq.publicKey), '0x']); $('pqMsg').innerHTML = '<span class="ok">The contract now trusts this key ✓</span> ' + txLink(h); showKey(); }
