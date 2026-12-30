@@ -20,6 +20,7 @@ Built for the X Layer × Pump.fun Post-Quantum Ecosystem Hackathon. Work in prog
 |---|---|
 | Deploy `0x662e…7549` | `0xe412b0b45f59d87d7b58f327c22b96ed924686becf0bb9eabc4…` |
 | Post day 1 list, approved by an SLH-DSA signature (key `0xccfa…d497`) that X Layer's verifier precompile checked | [0xb7e9…b395](https://web3.okx.com/explorer/x-layer/tx/0xb7e94edfd2eaa3a1a7605753f4d774bef2ab7c01985aa08cbb9e21f34dfbb395) |
+| Claim: share 0.00009 OKB, paid 0.000045 OKB because the wallet is still on the old key (checked live against EoaPolicy) | [0x8190…0139](https://web3.okx.com/explorer/x-layer/tx/0x8190517c5a04853f939e0547dd23bba573ebe5835ff606ba1b913b09ca2b0139) |
 
 List: [`lists/pq-test-pool-day1.json`](lists/pq-test-pool-day1.json).
 
