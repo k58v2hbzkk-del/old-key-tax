@@ -8,7 +8,10 @@ export const EXPLORER = 'https://web3.okx.com/explorer/x-layer';
 export const chain = { id: 196, name: 'X Layer', nativeCurrency: { name: 'OKB', symbol: 'OKB', decimals: 18 }, rpcUrls: { default: { http: ['https://rpc.xlayer.tech'] } } };
 export const abi = parseAbi([
   'function fund(address coin) payable',
-  'function postDay(address coin, uint32 day, bytes32 root, uint256 shares, uint256 bonus)',
+  'function postDay(address coin, uint32 day, bytes32 root, uint256 shares, uint256 bonus, bytes sig)',
+  'function setPqKey(bytes32 newKey, bytes sig)',
+  'function pqKey() view returns (bytes32)',
+  'function dayDigest(address coin, uint32 day, bytes32 root, uint256 shares, uint256 bonus) view returns (bytes32)',
   'function claim(address coin, uint32 day, uint256 share, uint256 bonus, bytes32[] proof)',
   'function sweep(address coin, uint32 day)',
   'function isUpgraded(address) view returns (bool)',
@@ -16,10 +19,9 @@ export const abi = parseAbi([
   'function days_(address, uint32) view returns (bytes32 root, uint64 deadline, uint256 left)',
   'function claimed(address, uint32, address) view returns (bool)',
   'function owner() view returns (address)',
-  'function operator() view returns (address)',
 ]);
 export const pub = createPublicClient({ chain, transport: fallback([http('https://rpc.xlayer.tech'), http('https://xlayerrpc.okx.com')]) });
-export const read = (functionName, args = []) => pub.readContract({ address: TAX, abi, functionName, args });
+export const read = (functionName, args = [], address = TAX) => pub.readContract({ address, abi, functionName, args });
 export const tree = makeTree({ keccak256, encodeAbiParameters, concat });
 
 export function addr(v) {
@@ -39,8 +41,8 @@ export async function connect() {
 }
 
 // Send a contract call from the connected wallet and wait for X Layer to confirm it.
-export async function send(wallet, functionName, args, value) {
-  const hash = await wallet.writeContract({ address: TAX, abi, functionName, args, value });
+export async function send(wallet, functionName, args, value, address = TAX) {
+  const hash = await wallet.writeContract({ address, abi, functionName, args, value });
   const r = await pub.waitForTransactionReceipt({ hash, timeout: 180_000 });
   if (r.status !== 'success') throw new Error('Transaction failed: ' + EXPLORER + '/tx/' + hash);
   return hash;

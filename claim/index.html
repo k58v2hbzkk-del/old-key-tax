@@ -27,14 +27,16 @@ async function loadDays() {
 
 async function show(account) {
   $('list').textContent = 'Reading X Layer…';
-  const [days, up] = await Promise.all([loadDays(), read('isUpgraded', [account])]);
+  const [days, up] = await Promise.all([loadDays(), read('isUpgraded', [account])]); // isUpgraded reads X Layer's record; same answer from any version
   $('status').innerHTML = `${short(account)} is ${up ? '<span class="ok">upgraded ✓ — full rewards</span>' : '<span class="bad">still on the old key — half rewards</span>'}`;
   const rows = [];
   for (const d of days) {
     const i = d.entries.findIndex((e) => e.account.toLowerCase() === account.toLowerCase());
     if (i < 0) continue;
     const e = d.entries[i]; const share = BigInt(e.share), bonus = BigInt(e.bonus);
-    const [[root, deadline], done] = await Promise.all([read('days_', [d.coin, d.day]), read('claimed', [d.coin, d.day, account])]);
+    let root, deadline, done;
+    try { [[root, deadline], done] = await Promise.all([read('days_', [d.coin, d.day], d.contract), read('claimed', [d.coin, d.day, account], d.contract)]); }
+    catch { continue; } // skip a list whose contract cannot be read right now
     const built = tree.buildDay(d.coin, d.day, d.entries);
     const honest = built.root === root;
     const get = up ? share + bonus : share / 2n;
@@ -48,7 +50,7 @@ async function show(account) {
   $('list').innerHTML = rows.length ? rows.map((r) => r.html).join('') : 'No rewards for this wallet yet.';
   $('list').querySelectorAll('button[data-k]').forEach((b) => b.onclick = async () => {
     const r = rows[Number(b.dataset.k)]; b.disabled = true; b.textContent = 'Check your wallet…';
-    try { const h = await send(wallet, 'claim', [r.d.coin, r.d.day, BigInt(r.e.share), BigInt(r.e.bonus), r.built.proof(r.i)]); b.outerHTML = `<span class="ok">Claimed ✓</span> ${txLink(h)}`; }
+    try { const h = await send(wallet, 'claim', [r.d.coin, r.d.day, BigInt(r.e.share), BigInt(r.e.bonus), r.built.proof(r.i)], undefined, r.d.contract); b.outerHTML = `<span class="ok">Claimed ✓</span> ${txLink(h)}`; }
     catch (e) { b.disabled = false; b.textContent = 'Try again'; $('status').textContent = errText(e); }
   });
 }

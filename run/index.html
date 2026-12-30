@@ -4,11 +4,28 @@
 <body><main>
 <nav><a href="../">Home</a><a href="../claim/">Claim</a></nav>
 <h1>Old Key Tax · <em>control</em></h1>
-<p class="lead">For coin creators and the list operator. Open in the OKX Wallet app's browser. Every action shows in your wallet before you sign.</p>
+<p class="lead">For coin creators and the owner. Open in the OKX Wallet app's browser. Every action shows in your wallet before you sign.</p>
 
 <div class="card">
   <button id="connect">Connect wallet</button>
   <div class="msg" id="who"></div>
+</div>
+
+<div class="card">
+  <h2>Quantum-safe key</h2>
+  <p class="sub">Daily lists only count when signed by this key. It is made and kept on this phone and never sent anywhere. Old-style wallet keys cannot approve a list.</p>
+  <div class="kv"><b>Key on this phone</b><span id="pqLocal">none</span></div>
+  <div class="kv"><b>Key the contract trusts</b><span id="pqChain">—</span></div>
+  <button class="ghost" id="pqNew">Make a new key</button>
+  <button class="ghost" id="pqRestore">Restore from backup code</button>
+  <div id="pqBackup" hidden>
+    <p class="sub" style="margin-top:12px"><b class="bad">Save this backup code somewhere private now.</b> Anyone with it can approve lists. If this phone forgets the key, it is the only way back. Never paste it in a chat.</p>
+    <pre id="pqCode"></pre>
+    <button class="ghost" id="pqCopy">Copy backup code</button>
+    <button class="ghost" id="pqSaved">I saved it</button>
+  </div>
+  <button id="pqSet" disabled>Tell the contract to trust this key (you will sign)</button>
+  <div id="pqMsg" class="msg"></div>
 </div>
 
 <div class="card">
@@ -44,15 +61,45 @@
 </main>
 <script type="module">
 import { connect, read, send, addr, short, okb, parseEther, tree, txLink, errText, TAX } from '../app/okt.js';
+import { slh } from '../app/pq.js';
 const $ = (id) => document.getElementById(id);
-let me = null, wallet = null, plan = null;
+let me = null, wallet = null, plan = null, pq = null;
+const SEED_KEY = 'oldKeyTax.pqSeed.' + TAX;
+function loadKey() { try { const h = localStorage.getItem(SEED_KEY); if (h) pq = slh.keygenFromSeed(slh.fromHex(h, 48)); } catch {} }
+async function showKey() {
+  $('pqLocal').innerHTML = pq ? '<span class="gold">' + slh.toHex(pq.publicKey).slice(0, 14) + '…</span>' : 'none';
+  try {
+    const onChain = await read('pqKey');
+    const mine = pq && onChain.toLowerCase() === slh.toHex(pq.publicKey).toLowerCase();
+    $('pqChain').innerHTML = /^0x0+$/.test(onChain) ? 'none yet' : mine ? '<span class="ok">this phone\'s key ✓</span>' : '<span class="bad">a different key (' + onChain.slice(0, 10) + '…)</span>';
+    $('pqSet').disabled = !(pq && wallet && /^0x0+$/.test(onChain));
+  } catch (e) { $('pqChain').textContent = errText(e); }
+}
+loadKey(); showKey();
+$('pqNew').onclick = () => {
+  if (pq && !confirm('This phone already has a key. Replace it? Only do this before the contract trusts a key.')) return;
+  const seed = crypto.getRandomValues(new Uint8Array(48)); pq = slh.keygenFromSeed(seed);
+  try { localStorage.setItem(SEED_KEY, slh.toHex(seed)); } catch {}
+  $('pqCode').textContent = slh.toHex(seed); $('pqBackup').hidden = false; showKey();
+};
+$('pqCopy').onclick = async () => { try { await navigator.clipboard.writeText($('pqCode').textContent); $('pqCopy').textContent = 'Copied ✓'; } catch {} };
+$('pqSaved').onclick = () => { $('pqBackup').hidden = true; $('pqCode').textContent = ''; };
+$('pqRestore').onclick = () => {
+  const h = (prompt('Paste your backup code') || '').trim(); if (!h) return;
+  try { pq = slh.keygenFromSeed(slh.fromHex(h, 48)); localStorage.setItem(SEED_KEY, h); showKey(); $('pqMsg').innerHTML = '<span class="ok">Key restored ✓</span>'; }
+  catch (e) { $('pqMsg').textContent = 'That backup code is not valid.'; }
+};
+$('pqSet').onclick = async () => {
+  try { $('pqMsg').textContent = 'Check your wallet…'; const h = await send(wallet, 'setPqKey', [slh.toHex(pq.publicKey), '0x']); $('pqMsg').innerHTML = '<span class="ok">The contract now trusts this key ✓</span> ' + txLink(h); showKey(); }
+  catch (e) { $('pqMsg').textContent = errText(e); }
+};
 
 $('connect').onclick = async () => {
   try {
     ({ account: me, wallet } = await connect());
-    const [owner, op] = await Promise.all([read('owner'), read('operator')]);
-    $('who').innerHTML = `Connected ${short(me)} · ${me === owner ? '<span class="ok">owner ✓</span>' : 'not owner'} · ${me === op ? '<span class="ok">list operator ✓</span>' : '<span class="dim">not the list operator (you can still fund)</span>'}`;
-    $('fund').disabled = false;
+    const owner = await read('owner');
+    $('who').innerHTML = `Connected ${short(me)} · ${me === owner ? '<span class="ok">owner ✓</span>' : '<span class="dim">not the owner (you can still fund)</span>'}`;
+    $('fund').disabled = false; showKey();
   } catch (e) { $('who').textContent = errText(e); }
 };
 
@@ -99,17 +146,23 @@ $('preview').onclick = async () => {
     plan = { p, entries, d, day: p.lastDay + 1 };
     $('prevMsg').innerHTML = `Day ${plan.day} · ${entries.length} holders · shares ${okb(d.shares)} · bonus ${okb(d.bonus)}\n` +
       entries.map((e, i) => `${short(e.account)} ${okb(e.share)} ${ups[i] ? '<span class="ok">upgraded → full + bonus</span>' : '<span class="bad">old key → gets half</span>'}`).join('\n');
-    $('post').disabled = !wallet;
-    if (!wallet) $('prevMsg').innerHTML += '\nConnect the operator wallet to post.';
+    $('post').disabled = !(wallet && pq);
+    if (!wallet) $('prevMsg').innerHTML += '\nConnect a wallet to send it.';
+    if (!pq) $('prevMsg').innerHTML += '\nMake or restore the quantum-safe key first.';
   } catch (e) { $('prevMsg').textContent = errText(e); }
 };
 
 $('post').onclick = async () => {
   try {
-    const { p, entries, d, day } = plan; $('postMsg').textContent = 'Check your wallet…';
-    const h = await send(wallet, 'postDay', [p.coin, day, d.root, d.shares, d.bonus]);
+    const { p, entries, d, day } = plan; $('postMsg').textContent = 'Signing with the quantum-safe key (a few seconds)…';
+    await new Promise((r) => setTimeout(r, 50));
+    const digest = await read('dayDigest', [p.coin, day, d.root, d.shares, d.bonus]);
+    const sig = slh.sign(pq.secretKey, slh.fromHex(digest, 32));
+    if (!slh.verify(pq.publicKey, slh.fromHex(digest, 32), sig)) throw new Error('Signature check failed on this phone');
+    $('postMsg').textContent = 'Signed. Check your wallet…';
+    const h = await send(wallet, 'postDay', [p.coin, day, d.root, d.shares, d.bonus, slh.toHex(sig)]);
     $('postMsg').innerHTML = `<span class="ok">Posted ✓</span> ${txLink(h)}`;
-    const out = { contract: TAX, coin: p.coin, day, root: d.root, tx: h, entries: entries.map((e) => ({ account: e.account, share: e.share.toString(), bonus: e.bonus.toString() })) };
+    const out = { contract: TAX, coin: p.coin, day, root: d.root, tx: h, pqKey: slh.toHex(pq.publicKey), entries: entries.map((e) => ({ account: e.account, share: e.share.toString(), bonus: e.bonus.toString() })) };
     $('json').textContent = JSON.stringify(out); $('out').hidden = false; $('post').disabled = true;
   } catch (e) { $('postMsg').textContent = errText(e); }
 };
