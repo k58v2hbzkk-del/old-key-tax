@@ -2,7 +2,7 @@
 import { createPublicClient, createWalletClient, custom, http, fallback, parseAbi, keccak256, encodeAbiParameters, concat, getAddress, parseEther, formatEther, decodeFunctionData, decodeEventLog, ContractFunctionRevertedError, BaseError } from './viem.js?v=5';
 import { makeTree } from './tree.js?v=4';
 
-export { getAddress, parseEther, formatEther, decodeFunctionData, decodeEventLog };
+export { getAddress, parseEther, formatEther, decodeFunctionData, decodeEventLog, keccak256 };
 export const TAX = '0x662efd1e34b744d7a28eea3d74fbdfdb758b7549';
 export const EXPLORER = 'https://web3.okx.com/explorer/x-layer';
 export const chain = { id: 196, name: 'X Layer', nativeCurrency: { name: 'OKB', symbol: 'OKB', decimals: 18 }, rpcUrls: { default: { http: ['https://rpc.xlayer.tech'] } } };

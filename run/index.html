@@ -64,7 +64,7 @@
 import { connect, read, send, addr, short, okb, parseEther, tree, txLink, errText, TAX } from '../app/okt.js?v=5';
 import { slh } from '../app/pq.js?v=4';
 const $ = (id) => document.getElementById(id);
-let me = null, wallet = null, plan = null, pq = null;
+let me = null, wallet = null, plan = null, pq = null, draft = null;
 const SEED_KEY = 'oldKeyTax.pqSeed';
 // Earlier versions stored the key under a name that included the contract address; pick it up from there too.
 function loadKey() {
@@ -85,6 +85,9 @@ async function showKey() {
   } catch (e) { $('pqChain').textContent = errText(e); }
 }
 loadKey(); showKey();
+// A list made on the count page arrives here ready to check and post.
+try { const d = new URLSearchParams(location.search).get('draft') && JSON.parse(localStorage.getItem('oldKeyTax.draft') || 'null');
+  if (d) { draft = d; $('coin').value = d.coin; $('list').value = d.lines; $('prevMsg').textContent = 'List loaded from the holder count. Connect, then tap Check the list.'; } } catch {}
 $('pqNew').onclick = () => {
   if (pq && !confirm('This phone already has a key. Replace it? Only do this before the contract trusts a key.')) return;
   const seed = crypto.getRandomValues(new Uint8Array(48)); pq = slh.keygenFromSeed(seed);
@@ -177,6 +180,7 @@ $('post').onclick = async () => {
     const h = await send(wallet, 'postDay', [p.coin, day, d.root, d.shares, d.bonus, slh.toHex(sig)]);
     $('postMsg').innerHTML = `<span class="ok">Posted ✓</span> ${txLink(h)}`;
     const out = { contract: TAX, coin: p.coin, day, root: d.root, tx: h, pqKey: slh.toHex(pq.publicKey), entries: entries.map((e) => ({ account: e.account, share: e.share.toString(), bonus: e.bonus.toString() })) };
+    if (draft && draft.coin.toLowerCase() === p.coin.toLowerCase()) { const { entries: _, ...meta } = draft.count; out.count = meta; }
     $('json').textContent = JSON.stringify(out); $('out').hidden = false; $('post').disabled = true;
   } catch (e) { $('postMsg').textContent = errText(e); }
 };

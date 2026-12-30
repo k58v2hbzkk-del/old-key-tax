@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Old Key Tax · count holders</title><link rel="stylesheet" href="../app/style.css?v=5"></head>
+<body><main>
+<nav><a href="../">Home</a><a href="../run/">Control</a></nav>
+<h1>Count the <em>holders</em></h1>
+<p class="lead">Reads every transfer of a coin straight from X Layer, picks random check times in the last 24 hours, and gives each holder a share by the lowest balance they held at those checks. Anyone can run this page and get the same list. Nothing to sign.</p>
+
+<div class="card">
+  <label>Coin on X Layer</label>
+  <input id="coin" value="0x5c8a4613fb70f5e685e714fef1f14dee82b88ee0" autocomplete="off" autocapitalize="off" spellcheck="false">
+  <label>Start reading from block (optional: leave empty to find when the coin was made)</label>
+  <input id="from" inputmode="numeric" placeholder="auto">
+  <button id="go">Count holders</button>
+  <button class="ghost" id="stop" hidden>Stop</button>
+  <div class="bar" style="height:6px;background:var(--line);border-radius:3px;overflow:hidden;margin-top:10px"><i id="prog" style="display:block;height:100%;width:0;background:var(--gold)"></i></div>
+  <div id="msg" class="msg"></div>
+</div>
+
+<div class="card" id="res" hidden>
+  <h2>Today's list</h2>
+  <div id="sum" class="msg"></div>
+  <div id="rows" class="msg"></div>
+  <button id="use">Use this as today's list on the control page</button>
+  <button class="ghost" id="dl">Copy the count details</button>
+</div>
+</main>
+<script type="module">
+import { pub, read, addr, short, okb, formatEther, TAX } from '../app/okt.js?v=5';
+import { keccak256 } from '../app/okt.js?v=5';
+import { TRANSFER_TOPIC, parseTransfer, checkpoints, lowestBalances, shareOut, isPlainContract, apply } from '../app/holders.js?v=1';
+const $ = (id) => document.getElementById(id);
+const DAY = 86400, POINTS = 6, WIN = 100, PAR = 6;
+let stop = false, result = null;
+const say = (t) => { $('msg').textContent = t; };
+const hex = (n) => '0x' + n.toString(16);
+
+async function retry(fn, n = 4) { let e; for (let i = 0; i < n; i++) { try { return await fn(); } catch (x) { e = x; await new Promise((r) => setTimeout(r, 400 * (i + 1))); } } throw e; }
+
+async function findStart(coin, latest) {
+  // Binary search for the first block where the coin has code.
+  let lo = 0, hi = latest;
+  const has = async (b) => { const c = await retry(() => pub.getCode({ address: coin, blockNumber: BigInt(b) })); return !!c && c !== '0x'; };
+  if (!(await has(latest))) throw new Error('No coin contract at that address on X Layer.');
+  while (lo < hi) { const mid = Math.floor((lo + hi) / 2); if (await has(mid)) hi = mid; else lo = mid + 1; say('Finding when the coin was made… block ' + mid.toLocaleString()); }
+  return lo;
+}
+
+async function scan(coin, from, to) {
+  const out = []; let next = from; const total = to - from + 1; let done = 0;
+  async function worker() {
+    while (!stop && next <= to) {
+      const lo = next, hi = Math.min(to, lo + WIN - 1); next = hi + 1;
+      const logs = await retry(() => pub.request({ method: 'eth_getLogs', params: [{ address: coin, fromBlock: hex(lo), toBlock: hex(hi), topics: [TRANSFER_TOPIC] }] }));
+      for (const l of logs) if (l.topics.length === 3) out.push(parseTransfer(l));
+      done += hi - lo + 1; $('prog').style.width = Math.round(done / total * 100) + '%';
+      if (Math.random() < 0.05) say(`Reading transfers… ${Math.round(done / total * 100)}% · ${out.length.toLocaleString()} transfers so far`);
+    }
+  }
+  await Promise.all(Array.from({ length: PAR }, worker));
+  if (stop) throw new Error('Stopped.');
+  return out;
+}
+
+$('stop').onclick = () => { stop = true; };
+$('go').onclick = async () => {
+  stop = false; $('go').disabled = true; $('stop').hidden = false; $('res').hidden = true;
+  try {
+    const coin = addr($('coin').value); if (!coin) throw new Error('Not a coin address.');
+    const head = await pub.getBlock({ blockTag: 'latest' }); const end = Number(head.number) - 5;
+    const endBlock = await pub.getBlock({ blockNumber: BigInt(end) });
+    let from = Number($('from').value || 0) || await findStart(coin, end);
+    const dayStart = Math.max(from, end - DAY + 1);
+    const est = Math.ceil((end - from + 1) / WIN);
+    say(`Coin made at block ${from.toLocaleString()}. Reading ${est.toLocaleString()} chunks of history…`);
+    const all = await scan(coin, from, end);
+    const before = all.filter((t) => t.block < dayStart), today = all.filter((t) => t.block >= dayStart);
+    const start = new Map(); before.sort((a, b) => a.block - b.block || a.index - b.index).forEach((t) => apply(start, t));
+    const points = checkpoints(keccak256, endBlock.hash, dayStart, end, POINTS);
+    const { mins } = lowestBalances(start, today, points);
+    const holders = [...mins].filter(([, b]) => b > 0n).map(([a]) => a);
+    say(`Checking which of ${holders.length.toLocaleString()} holders are pools or contracts…`);
+    const skip = new Set();
+    for (let i = 0; i < holders.length; i += 10) {
+      const codes = await Promise.all(holders.slice(i, i + 10).map((a) => retry(() => pub.getCode({ address: a }))));
+      codes.forEach((c, k) => { if (isPlainContract(c)) skip.add(holders[i + k]); });
+    }
+    const [open] = await read('pools', [coin]);
+    const amount = open;
+    const rows = shareOut(mins, amount > 0n ? amount : 10n ** 18n, skip);
+    const shown = rows.slice(0, 60);
+    const ups = await Promise.all(shown.map((r) => read('isUpgraded', [r.account]).catch(() => false)));
+    result = { coin, contract: TAX, range: [dayStart, end], seedBlock: end, seedHash: endBlock.hash, checkpoints: points, historyFrom: from, transfers: all.length, holders: holders.length, skipped: [...skip], amount: amount.toString(),
+      entries: rows.map((r) => ({ account: r.account, weight: r.weight.toString(), share: r.share.toString() })) };
+    $('sum').innerHTML = `${all.length.toLocaleString()} transfers read · ${holders.length.toLocaleString()} holders at the lowest check · ${skip.size} pools or contracts left out\n` +
+      `Check blocks: ${points.map((p) => p.toLocaleString()).join(', ')} (from the hash of block ${end.toLocaleString()})\n` +
+      (amount > 0n ? `Sharing this coin's pool: ${okb(amount)}` : '<span class="dim">This coin has no Old Key Tax pool yet, so shares below are shown out of 1 OKB as an example.</span>');
+    $('rows').innerHTML = shown.map((r, i) => `${short(r.account)} · ${okb(r.share)} ${ups[i] ? '<span class="ok">upgraded → full</span>' : '<span class="bad">old key → half</span>'}`).join('\n') + (rows.length > shown.length ? `\n…and ${rows.length - shown.length} more` : '');
+    $('use').disabled = !(amount > 0n);
+    $('res').hidden = false; say('Done.'); $('prog').style.width = '100%';
+  } catch (e) { say((e.shortMessage || e.message || String(e)).slice(0, 300)); }
+  $('go').disabled = false; $('stop').hidden = true;
+};
+
+$('use').onclick = () => {
+  try { localStorage.setItem('oldKeyTax.draft', JSON.stringify({ coin: result.coin, lines: result.entries.map((e) => e.account + ' ' + formatEther(BigInt(e.share))).join('\n'), count: result })); } catch {}
+  location.href = '../run/?draft=1';
+};
+$('dl').onclick = async () => { try { await navigator.clipboard.writeText(JSON.stringify(result)); $('dl').textContent = 'Copied ✓'; } catch {} };
+</script>
+</body></html>
