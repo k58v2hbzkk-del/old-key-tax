@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Old Key Tax · deploy</title>
+<style>
+  :root { --bg:#0b0a08; --card:#15130f; --line:#2a251c; --gold:#d9b25f; --text:#efe9dc; --dim:#9c927f; --ok:#7fc97f; --bad:#e07a5f; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.5 -apple-system, system-ui, sans-serif; }
+  main { max-width:560px; margin:0 auto; padding:28px 18px 60px; }
+  h1 { font-size:26px; margin:0 0 6px; } h1 span { color:var(--gold); }
+  p.lead { color:var(--dim); margin:0 0 20px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:16px; margin-bottom:14px; }
+  button { width:100%; background:var(--gold); color:#1a1408; border:0; border-radius:10px; padding:14px; font-size:16px; font-weight:700; margin-top:8px; }
+  button:disabled { opacity:.45; }
+  .kv { display:flex; justify-content:space-between; gap:12px; padding:7px 0; border-top:1px solid var(--line); }
+  .kv:first-child { border-top:0; } .kv b { color:var(--dim); font-weight:500; } .kv span { text-align:right; word-break:break-all; }
+  .ok { color:var(--ok); } .bad { color:var(--bad); } .gold { color:var(--gold); }
+  #log { white-space:pre-wrap; font:12px/1.45 ui-monospace, Menlo, monospace; color:var(--dim); }
+  a { color:var(--gold); }
+</style></head>
+<body><main>
+<h1>Old Key Tax · <span>deploy</span></h1>
+<p class="lead">Puts the Old Key Tax contract on X Layer mainnet from your own wallet. Open this page inside the OKX Wallet app's browser. You see the exact fee before you sign, and no key ever leaves your wallet.</p>
+
+<div class="card">
+  <div class="kv"><b>Network</b><span id="net">not connected</span></div>
+  <div class="kv"><b>Your wallet</b><span id="me">—</span></div>
+  <div class="kv"><b>Your OKB</b><span id="bal">—</span></div>
+  <div class="kv"><b>Owner it will set</b><span id="own">—</span></div>
+  <div class="kv"><b>Upgrade record it reads</b><span>0x97cf…61ae</span></div>
+  <div class="kv"><b>Exact fee</b><span id="fee">—</span></div>
+  <button id="connect">1 · Connect wallet</button>
+  <button id="deploy" disabled>2 · Deploy (you will sign)</button>
+</div>
+
+<div class="card" id="done" hidden>
+  <div class="kv"><b>Contract</b><span id="addr" class="gold"></span></div>
+  <div class="kv"><b>Transaction</b><span id="tx"></span></div>
+  <div class="kv"><b>Reads X Layer's record</b><span id="live">checking…</span></div>
+  <button id="copy">Copy contract address</button>
+</div>
+
+<div class="card"><div id="log">Waiting.</div></div>
+</main>
+<script>
+const BYTECODE = '__BYTECODE__';
+const POLICY = '0x97cfa1f04861fec1d3093caae908261fbe4e61ae';
+const OWNER = '0xa4653ce8db3aae77f18d12bb9972db8b4c668d6e';
+const EXPLORER = 'https://www.okx.com/web3/explorer/xlayer';
+const $ = (id) => document.getElementById(id);
+const eth = window.okxwallet || window.ethereum;
+let me, gas, price;
+const log = (t) => { $('log').textContent = ($('log').textContent === 'Waiting.' ? '' : $('log').textContent + '\n') + t; };
+const pad = (a) => a.toLowerCase().replace('0x', '').padStart(64, '0');
+const okb = (wei) => (Number(wei) / 1e18).toFixed(6) + ' OKB';
+const short = (a) => a.slice(0, 6) + '…' + a.slice(-4);
+const data = () => BYTECODE + pad(POLICY) + pad(OWNER) + pad(OWNER); // policy, owner, operator
+
+$('connect').onclick = async () => {
+  try {
+    if (!eth) { log('No wallet found. Open this page in the OKX Wallet app: Discover → paste this link.'); return; }
+    [me] = await eth.request({ method: 'eth_requestAccounts' });
+    let chain = await eth.request({ method: 'eth_chainId' });
+    if (parseInt(chain, 16) !== 196) {
+      log('Switching your wallet to X Layer…');
+      await eth.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: '0xc4' }] });
+      chain = await eth.request({ method: 'eth_chainId' });
+    }
+    if (parseInt(chain, 16) !== 196) throw new Error('Wallet is not on X Layer (196)');
+    $('net').innerHTML = '<span class="ok">X Layer mainnet ✓</span>';
+    $('me').textContent = short(me);
+    $('own').innerHTML = me.toLowerCase() === OWNER ? '<span class="ok">you ✓</span>' : '<span class="bad">' + short(OWNER) + ' (not this wallet)</span>';
+    const bal = BigInt(await eth.request({ method: 'eth_getBalance', params: [me, 'latest'] }));
+    $('bal').textContent = okb(bal);
+    gas = BigInt(await eth.request({ method: 'eth_estimateGas', params: [{ from: me, data: data() }] }));
+    gas = gas * 12n / 10n; // 20% headroom; unused gas is not charged
+    price = BigInt(await eth.request({ method: 'eth_gasPrice' }));
+    const fee = gas * price;
+    $('fee').innerHTML = '<span class="gold">at most ' + okb(fee) + '</span>';
+    log('Gas ' + gas + ' × price ' + price + ' wei = at most ' + okb(fee) + '.');
+    if (bal < fee) { log('Not enough OKB for the fee. Add at least ' + okb(fee - bal) + ' and tap Connect again.'); return; }
+    if (me.toLowerCase() !== OWNER) log('Warning: this is not the owner wallet. The owner will still be ' + OWNER + '.');
+    $('deploy').disabled = false;
+  } catch (e) { log('Stopped: ' + (e.message || e)); }
+};
+
+$('deploy').onclick = async () => {
+  $('deploy').disabled = true;
+  try {
+    const hash = await eth.request({ method: 'eth_sendTransaction', params: [{ from: me, data: data(), gas: '0x' + gas.toString(16), gasPrice: '0x' + price.toString(16) }] });
+    log('Sent: ' + hash + '\nWaiting for X Layer to confirm…');
+    let r = null;
+    for (let i = 0; i < 90 && !r; i++) { await new Promise((ok) => setTimeout(ok, 2000)); r = await eth.request({ method: 'eth_getTransactionReceipt', params: [hash] }); }
+    if (!r) throw new Error('Not confirmed yet. Check the transaction link later: ' + EXPLORER + '/tx/' + hash);
+    if (r.status !== '0x1') throw new Error('The deploy failed on-chain: ' + EXPLORER + '/tx/' + hash);
+    const addr = r.contractAddress;
+    $('done').hidden = false; $('addr').textContent = addr;
+    $('tx').innerHTML = '<a href="' + EXPLORER + '/tx/' + hash + '" target="_blank">' + short(hash) + '</a>';
+    log('Deployed at ' + addr + '. Fee paid: ' + okb(BigInt(r.gasUsed) * BigInt(r.effectiveGasPrice || price)));
+    try { localStorage.setItem('oldKeyTax', addr); } catch {}
+    // Ask the new contract about the owner wallet: it must answer by reading X Layer's own record.
+    const ans = await eth.request({ method: 'eth_call', params: [{ to: addr, data: '0x95ef84b9' + pad(OWNER) }, 'latest'] });
+    $('live').innerHTML = '<span class="ok">yes ✓ · your wallet is ' + (BigInt(ans) === 1n ? 'upgraded' : 'still on the old key') + '</span>';
+    log('Live read OK. Copy the contract address and send it to Claude.');
+  } catch (e) { log('Stopped: ' + (e.message || e)); $('deploy').disabled = false; }
+};
+
+$('copy').onclick = async () => { try { await navigator.clipboard.writeText($('addr').textContent); $('copy').textContent = 'Copied ✓'; } catch { log($('addr').textContent); } };
+</script>
+</body></html>
