@@ -9,6 +9,7 @@
 <div class="card">
   <button class="ghost" id="find" style="margin:0 0 12px">Find a new active coin for me</button>
   <div id="found" class="msg" style="margin-bottom:10px"></div>
+  <div id="pick" class="msg" style="margin-bottom:10px;word-break:break-all"></div>
   <label>Coin on X Layer</label>
   <input id="coin" value="0x5c8a4613fb70f5e685e714fef1f14dee82b88ee0" autocomplete="off" autocapitalize="off" spellcheck="false">
   <label>Start reading from block (optional: leave empty to find when the coin was made)</label>
@@ -69,7 +70,7 @@ $('stop').onclick = () => { stop = true; };
 
 // Look at the last ~hour of X Layer, count transfers per coin, and keep coins made in the last two days.
 const ERC20 = [{ name: 'symbol', type: 'function', stateMutability: 'view', inputs: [], outputs: [{ type: 'string' }] }, { name: 'name', type: 'function', stateMutability: 'view', inputs: [], outputs: [{ type: 'string' }] }];
-let young = {};
+let young = {}, picked = null;
 $('find').onclick = async () => {
   $('find').disabled = true; $('found').textContent = 'Looking at the last hour of X Layer…';
   try {
@@ -90,14 +91,18 @@ $('find').onclick = async () => {
       out.push({ a, n, sym, nm }); young[a] = twoDays;
     }
     $('found').innerHTML = out.length ? 'Coins made in the last 2 days, busiest first. Tap one:\n' + out.map((c) => `<a href="#" data-a="${c.a}">${c.sym} · ${c.nm}</a> <span class="dim">${c.n} transfers in the last hour · ${short(c.a)}</span>`).join('\n') : 'No coin made in the last 2 days was traded in the last hour. Try again later.';
-    $('found').querySelectorAll('a[data-a]').forEach((x) => x.onclick = (ev) => { ev.preventDefault(); $('coin').value = x.dataset.a; $('from').value = ''; $('found').innerHTML += '\n<span class="ok">Picked ' + x.textContent + '. Now tap Count holders.</span>'; });
+    $('found').querySelectorAll('a[data-a]').forEach((x) => x.addEventListener('click', (ev) => {
+      ev.preventDefault(); picked = x.dataset.a;
+      const box = $('coin'); box.value = picked; box.setAttribute('value', picked);
+      $('from').value = ''; $('pick').innerHTML = '<span class="ok">Picked ' + x.textContent + ' · ' + picked + '</span>\nNow tap Count holders.';
+    }));
   } catch (e) { $('found').textContent = 'Could not look: ' + (e.shortMessage || e.message || e); }
   $('find').disabled = false;
 };
 $('go').onclick = async () => {
   stop = false; $('go').disabled = true; $('stop').hidden = false; $('res').hidden = true;
   try {
-    const coin = addr($('coin').value); if (!coin) throw new Error('Not a coin address.');
+    const coin = addr($('coin').value) || addr(picked); if (!coin) throw new Error('Not a coin address. Tap a coin above or paste its address.');
     const head = await pub.getBlock({ blockTag: 'latest' }); const end = Number(head.number) - 5;
     const endBlock = await pub.getBlock({ blockNumber: BigInt(end) });
     const CK = 'oldKeyTax.count.' + coin.toLowerCase();
