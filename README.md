@@ -14,6 +14,10 @@ Built for the X Layer × Pump.fun Post-Quantum Ecosystem Hackathon. Work in prog
 - Reads X Layer's EoaPolicy at `0x97cfa1f04861fec1d3093caae908261fbe4e61ae`
 - Website and free wallet checker: https://k58v2hbzkk-del.github.io/old-key-tax/
 
+## Try to cheat it
+
+[`cheat/`](https://k58v2hbzkk-del.github.io/old-key-tax/cheat/) sends eight cheating attempts to the live contract as free test calls (fake quantum key, no signature, replayed signature, raised amount, key takeover by the owner's ordinary wallet, claiming someone else's reward, claiming more, claiming twice) and reads the real half-paid claim. First run on 30 Dec 2026 from a phone: **9 of 9 refused** on mainnet.
+
 ## Proof on X Layer mainnet: post-quantum version (test pool)
 
 | Step | Transaction |
