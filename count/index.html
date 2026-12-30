@@ -28,9 +28,9 @@
 <script type="module">
 import { pub, read, addr, short, okb, formatEther, TAX } from '../app/okt.js?v=5';
 import { keccak256 } from '../app/okt.js?v=5';
-import { TRANSFER_TOPIC, parseTransfer, checkpoints, lowestBalances, shareOut, isPlainContract, apply } from '../app/holders.js?v=1';
+import { TRANSFER_TOPIC, parseTransfer, checkpoints, lowestBalances, shareOut, isPlainContract, apply, toCache, fromCache, balancesAt } from '../app/holders.js?v=2';
 const $ = (id) => document.getElementById(id);
-const DAY = 86400, POINTS = 6, WIN = 100, PAR = 6;
+const DAY = 86400, POINTS = 6, WIN = 100, PAR = 12;
 let stop = false, result = null;
 const say = (t) => { $('msg').textContent = t; };
 const hex = (n) => '0x' + n.toString(16);
@@ -47,14 +47,15 @@ async function findStart(coin, latest) {
 }
 
 async function scan(coin, from, to) {
-  const out = []; let next = from; const total = to - from + 1; let done = 0;
+  const out = []; let next = from; const total = to - from + 1; let done = 0; const t0 = Date.now();
   async function worker() {
     while (!stop && next <= to) {
       const lo = next, hi = Math.min(to, lo + WIN - 1); next = hi + 1;
       const logs = await retry(() => pub.request({ method: 'eth_getLogs', params: [{ address: coin, fromBlock: hex(lo), toBlock: hex(hi), topics: [TRANSFER_TOPIC] }] }));
       for (const l of logs) if (l.topics.length === 3) out.push(parseTransfer(l));
-      done += hi - lo + 1; $('prog').style.width = Math.round(done / total * 100) + '%';
-      if (Math.random() < 0.05) say(`Reading transfers… ${Math.round(done / total * 100)}% · ${out.length.toLocaleString()} transfers so far`);
+      done += hi - lo + 1; const pct = done / total * 100; $('prog').style.width = pct.toFixed(1) + '%';
+      const secs = (Date.now() - t0) / 1000, left = secs / done * (total - done);
+      say(`Reading transfers… ${pct.toFixed(1)}% · ${Math.round(done / WIN).toLocaleString()} of ${Math.ceil(total / WIN).toLocaleString()} chunks · ${out.length.toLocaleString()} transfers · about ${left > 90 ? Math.round(left / 60) + ' min' : Math.round(left) + ' s'} left`);
     }
   }
   await Promise.all(Array.from({ length: PAR }, worker));
@@ -69,15 +70,28 @@ $('go').onclick = async () => {
     const coin = addr($('coin').value); if (!coin) throw new Error('Not a coin address.');
     const head = await pub.getBlock({ blockTag: 'latest' }); const end = Number(head.number) - 5;
     const endBlock = await pub.getBlock({ blockNumber: BigInt(end) });
-    let from = Number($('from').value || 0) || await findStart(coin, end);
-    const dayStart = Math.max(from, end - DAY + 1);
-    const est = Math.ceil((end - from + 1) / WIN);
-    say(`Coin made at block ${from.toLocaleString()}. Reading ${est.toLocaleString()} chunks of history…`);
-    const all = await scan(coin, from, end);
-    const before = all.filter((t) => t.block < dayStart), today = all.filter((t) => t.block >= dayStart);
-    const start = new Map(); before.sort((a, b) => a.block - b.block || a.index - b.index).forEach((t) => apply(start, t));
+    const CK = 'oldKeyTax.count.' + coin.toLowerCase();
+    let cache = null; try { const t = localStorage.getItem(CK); if (t) cache = fromCache(t); } catch {}
+    let start, today, all, from;
+    if (cache && cache.block < end && cache.block >= end - DAY) {
+      // Saved progress: read only the blocks since then.
+      from = cache.block + 1; say('Using saved progress from block ' + cache.block.toLocaleString() + '…');
+      const fresh = await scan(coin, from, end);
+      const dayStartC = end - DAY + 1;
+      today = cache.recent.concat(fresh).filter((t) => t.block >= dayStartC);
+      start = balancesAt(cache.balances, cache.recent.filter((t) => t.block >= dayStartC));
+      all = today; var dayStart = dayStartC;
+    } else {
+      from = Number($('from').value || 0) || await findStart(coin, end);
+      var dayStart = Math.max(from, end - DAY + 1);
+      say(`Coin made at block ${from.toLocaleString()}. Reading ${Math.ceil((end - from + 1) / WIN).toLocaleString()} chunks of history…`);
+      all = await scan(coin, from, end);
+      const before = all.filter((t) => t.block < dayStart); today = all.filter((t) => t.block >= dayStart);
+      start = new Map(); before.sort((a, b) => a.block - b.block || a.index - b.index).forEach((t) => apply(start, t));
+    }
     const points = checkpoints(keccak256, endBlock.hash, dayStart, end, POINTS);
-    const { mins } = lowestBalances(start, today, points);
+    const { mins, after } = lowestBalances(start, today, points);
+    try { localStorage.setItem(CK, toCache(end, after, today)); } catch {}
     const holders = [...mins].filter(([, b]) => b > 0n).map(([a]) => a);
     say(`Checking which of ${holders.length.toLocaleString()} holders are pools or contracts…`);
     const skip = new Set();
@@ -90,9 +104,9 @@ $('go').onclick = async () => {
     const rows = shareOut(mins, amount > 0n ? amount : 10n ** 18n, skip);
     const shown = rows.slice(0, 60);
     const ups = await Promise.all(shown.map((r) => read('isUpgraded', [r.account]).catch(() => false)));
-    result = { coin, contract: TAX, range: [dayStart, end], seedBlock: end, seedHash: endBlock.hash, checkpoints: points, historyFrom: from, transfers: all.length, holders: holders.length, skipped: [...skip], amount: amount.toString(),
+    result = { coin, contract: TAX, range: [dayStart, end], seedBlock: end, seedHash: endBlock.hash, checkpoints: points, readFrom: from, transfers: all.length, holders: holders.length, skipped: [...skip], amount: amount.toString(),
       entries: rows.map((r) => ({ account: r.account, weight: r.weight.toString(), share: r.share.toString() })) };
-    $('sum').innerHTML = `${all.length.toLocaleString()} transfers read · ${holders.length.toLocaleString()} holders at the lowest check · ${skip.size} pools or contracts left out\n` +
+    $('sum').innerHTML = `${all.length.toLocaleString()} transfers in the count · ${holders.length.toLocaleString()} holders at the lowest check · ${skip.size} pools or contracts left out\n` +
       `Check blocks: ${points.map((p) => p.toLocaleString()).join(', ')} (from the hash of block ${end.toLocaleString()})\n` +
       (amount > 0n ? `Sharing this coin's pool: ${okb(amount)}` : '<span class="dim">This coin has no Old Key Tax pool yet, so shares below are shown out of 1 OKB as an example.</span>');
     $('rows').innerHTML = shown.map((r, i) => `${short(r.account)} · ${okb(r.share)} ${ups[i] ? '<span class="ok">upgraded → full</span>' : '<span class="bad">old key → half</span>'}`).join('\n') + (rows.length > shown.length ? `\n…and ${rows.length - shown.length} more` : '');

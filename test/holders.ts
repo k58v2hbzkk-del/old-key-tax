@@ -57,3 +57,26 @@ describe('daily holder list', () => {
     assert.equal(isPlainContract('0x6080604052'), true); // a contract such as a pool
   });
 });
+
+describe('saved progress', () => {
+  it('counting again from saved progress gives the same lowest balances as reading everything', async () => {
+    // @ts-ignore
+    const h = await import('../app/holders.js');
+    const A = '0x' + 'a'.repeat(40), B = '0x' + 'b'.repeat(40), C = '0x' + 'c'.repeat(40), Z = '0x' + '0'.repeat(40);
+    const t = (block: number, from: string, to: string, value: bigint) => ({ block, index: 0, from, to, value });
+    const hist = [t(1, Z, A, 1000n), t(50, A, B, 300n), t(120, B, C, 100n), t(160, A, C, 50n), t(210, C, A, 20n)];
+    const DAY = 100, end1 = 150, end2 = 220;
+    // First count up to block 150, then save.
+    const s1 = new Map(); hist.filter((x) => x.block <= end1 - DAY).forEach((x) => h.apply(s1, x));
+    const r1 = h.lowestBalances(s1, hist.filter((x) => x.block > end1 - DAY && x.block <= end1), [60, 140]);
+    const saved = h.fromCache(h.toCache(end1, r1.after, hist.filter((x) => x.block > end1 - DAY && x.block <= end1)));
+    // Second count up to block 220 from the save.
+    const fresh = hist.filter((x) => x.block > end1 && x.block <= end2); const ds = end2 - DAY + 1;
+    const start = h.balancesAt(saved.balances, saved.recent.filter((x: any) => x.block >= ds));
+    const viaCache = h.lowestBalances(start, saved.recent.concat(fresh).filter((x: any) => x.block >= ds), [130, 200]).mins;
+    // Same count from the full history.
+    const full = new Map(); hist.filter((x) => x.block < ds).forEach((x) => h.apply(full, x));
+    const direct = h.lowestBalances(full, hist.filter((x) => x.block >= ds && x.block <= end2), [130, 200]).mins;
+    for (const a of [A, B, C]) assert.equal(viaCache.get(a) || 0n, direct.get(a) || 0n);
+  });
+});

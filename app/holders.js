@@ -69,3 +69,27 @@ export function shareOut(mins, amount, skip = new Set()) {
 // Code at an address: empty for a normal wallet; 0xef0100… for a wallet delegated with EIP-7702
 // (how X Layer's upgraded wallets look). Anything else is a contract such as a pool.
 export const isPlainContract = (code) => !!code && code !== '0x' && !code.toLowerCase().startsWith('0xef0100');
+
+export function unapply(bal, tr) {
+  if (tr.from !== ZERO) bal.set(tr.from, (bal.get(tr.from) || 0n) + tr.value);
+  if (tr.to !== ZERO) bal.set(tr.to, (bal.get(tr.to) || 0n) - tr.value);
+}
+
+// Saved progress for a coin: balances as of `block`, plus transfers of the last day before it,
+// so the next count only has to read the new blocks.
+export function toCache(block, balances, recent) {
+  return JSON.stringify({ v: 1, block, balances: [...balances].filter(([, b]) => b !== 0n).map(([a, b]) => [a, b.toString()]),
+    recent: recent.map((t) => [t.block, t.index, t.from, t.to, t.value.toString()]) });
+}
+export function fromCache(text) {
+  const c = JSON.parse(text); if (c.v !== 1) return null;
+  return { block: c.block, balances: new Map(c.balances.map(([a, b]) => [a, BigInt(b)])),
+    recent: c.recent.map(([block, index, from, to, v]) => ({ block, index, from, to, value: BigInt(v) })) };
+}
+
+// Balances at the start of the day, from balances at `block` and every transfer after dayStart up to `block`.
+export function balancesAt(balancesAtBlock, transfersSinceDayStart) {
+  const bal = new Map(balancesAtBlock);
+  transfersSinceDayStart.slice().sort((a, b) => b.block - a.block || b.index - a.index).forEach((t) => unapply(bal, t));
+  return bal;
+}
