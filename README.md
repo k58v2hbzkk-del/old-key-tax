@@ -9,11 +9,12 @@ Built for the X Layer × Pump.fun Post-Quantum Ecosystem Hackathon. Work in prog
 
 ## Live on X Layer mainnet
 
-- Contract: `0x8ddeb78546cd0be9fe334583c6558b864feeb838` (deployed from the owner wallet `0xa4653ce8db3aae77f18d12bb9972db8b4c668d6e`)
+- Contract (current, post-quantum lists): `0x662efd1e34b744d7a28eea3d74fbdfdb758b7549`, deployed from the owner wallet `0xa4653ce8db3aae77f18d12bb9972db8b4c668d6e`. Daily lists count only with an SLH-DSA-SHA2-128s signature checked by X Layer's verifier precompile `0x786c…0101`.
+- First version (lists posted by an ordinary wallet key): `0x8ddeb78546cd0be9fe334583c6558b864feeb838`, kept live as the first mainnet proof below
 - Reads X Layer's EoaPolicy at `0x97cfa1f04861fec1d3093caae908261fbe4e61ae`
 - Website and free wallet checker: https://k58v2hbzkk-del.github.io/old-key-tax/
 
-## Proof on X Layer mainnet (test pool)
+## Proof on X Layer mainnet: first version (test pool)
 
 A test pool funded by the owner, with the owner's own wallet as the only holder. That wallet is still on the old key, so the contract paid exactly half and moved the other half to the bonus pot.
 
