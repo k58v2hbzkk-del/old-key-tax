@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Old Key Tax · quantum-safe signature check</title><link rel="stylesheet" href="../app/style.css"></head>
+<body><main>
+<nav><a href="../">Home</a></nav>
+<h1>Quantum-safe <em>signature</em> check</h1>
+<p class="lead">Makes a fresh SLH-DSA key on your phone with OKX's X Layer SDK, signs a message, and asks X Layer mainnet's own quantum-safe checker whether it is valid. Then it changes one byte and asks again. Nothing to sign in your wallet, nothing costs anything.</p>
+<div class="card">
+  <button id="go">Run the check</button>
+  <div class="kv"><b>Key made on this phone</b><span id="k">—</span></div>
+  <div class="kv"><b>Real signature → X Layer says</b><span id="a">—</span></div>
+  <div class="kv"><b>One byte changed → X Layer says</b><span id="b">—</span></div>
+  <div class="kv"><b>Wrong message → X Layer says</b><span id="c">—</span></div>
+  <div id="msg" class="msg"></div>
+</div>
+</main>
+<script type="module">
+import { slh } from '../app/pq.js';
+import { pub } from '../app/okt.js';
+const $ = (id) => document.getElementById(id);
+const ask = async (input) => slh.decodeOutput(await pub.call({ to: slh.SLH_DSA_PRECOMPILE_ADDRESS_HEX, data: slh.toHex(input) }).then((r) => r.data || '0x' + '0'.repeat(64)));
+const say = (v, want) => v === want ? `<span class="ok">${v ? 'valid' : 'invalid'} ✓</span>` : `<span class="bad">${v ? 'valid' : 'invalid'} ✗ (expected ${want ? 'valid' : 'invalid'})</span>`;
+$('go').onclick = async () => {
+  $('go').disabled = true; $('msg').textContent = 'Signing on your phone (a few seconds)…';
+  try {
+    const k = slh.generate(); const msg = crypto.getRandomValues(new Uint8Array(32));
+    const t = performance.now(); const sig = slh.sign(k.secretKey, msg); const ms = Math.round(performance.now() - t);
+    $('k').textContent = slh.toHex(k.publicKey).slice(0, 18) + '…';
+    const input = slh.encodeVerifyInput(k.publicKey, msg, sig);
+    const r1 = await ask(input); $('a').innerHTML = say(r1, true);
+    const bad = input.slice(); bad[bad.length - 1] ^= 1; const r2 = await ask(bad); $('b').innerHTML = say(r2, false);
+    const msg2 = msg.slice(); msg2[0] ^= 1; const r3 = await ask(slh.encodeVerifyInput(k.publicKey, msg2, sig)); $('c').innerHTML = say(r3, false);
+    $('msg').textContent = `Signed in ${ms} ms on this phone. ` + (r1 && !r2 && !r3 ? 'X Layer mainnet checks OKX SDK signatures exactly as Old Key Tax expects.' : 'Something did not match — send Claude a screenshot.');
+  } catch (e) { $('msg').textContent = 'Stopped: ' + (e.shortMessage || e.message || e); }
+  $('go').disabled = false;
+};
+</script>
+</body></html>

@@ -14,14 +14,23 @@ interface IEoaPolicy {
 /// wallet has switched off its old (ECDSA) key. Upgraded wallets get their full share plus a
 /// bonus. Old-key wallets get half; the other half goes to the bonus pot, which is paid only to
 /// upgraded wallets, at most one seventh of it per day. Nobody deposits anything.
+/// Daily lists are approved only by a post-quantum SLH-DSA-SHA2-128s signature, checked by
+/// X Layer's verifier precompile. No ECDSA key can post a list.
 contract OldKeyTax {
+    /// X Layer's SLH-DSA-SHA2-128s verifier: input pk(32) || msg(32) || sig(7856), returns 1 if valid.
+    address public constant SLH_DSA_VERIFIER = 0x786C617965720000000000000000000000000101;
+    uint256 internal constant SLH_DSA_SIG_LEN = 7856;
+    bytes32 internal constant DAY_TAG = keccak256("OldKeyTax.day");
+    bytes32 internal constant ROTATE_TAG = keccak256("OldKeyTax.rotate");
+
     uint256 public constant CUT_BPS = 300; // 3% of funding keeps the service running
     uint256 public constant BONUS_RELEASE_DIVISOR = 7; // a day's list may pay out at most 1/7 of the bonus pot
     uint256 public constant CLAIM_WINDOW = 7 days; // unclaimed amounts then go to the bonus pot
 
     IEoaPolicy public immutable policy;
     address public owner;
-    address public operator;
+    bytes32 public pqKey; // SLH-DSA public key that approves daily lists
+    uint64 public pqNonce;
     uint256 public cutOwed;
 
     struct Pool {
@@ -45,11 +54,12 @@ contract OldKeyTax {
     event DayPosted(address indexed coin, uint32 indexed day, bytes32 root, uint256 shares, uint256 bonus);
     event Claimed(address indexed coin, uint32 indexed day, address indexed account, bool upgraded, uint256 paid, uint256 forfeited);
     event Swept(address indexed coin, uint32 indexed day, uint256 amount);
-    event OperatorSet(address operator);
+    event PqKeySet(bytes32 key, uint64 nonce);
     event OwnerSet(address owner);
 
     error NotOwner();
-    error NotOperator();
+    error NoPqKey();
+    error BadSignature();
     error NothingSent();
     error DayNotNew();
     error TooMuch();
@@ -60,12 +70,10 @@ contract OldKeyTax {
     error ClaimWindowOpen();
     error PayFailed();
 
-    constructor(IEoaPolicy policy_, address owner_, address operator_) {
+    constructor(IEoaPolicy policy_, address owner_) {
         policy = policy_;
         owner = owner_;
-        operator = operator_;
         emit OwnerSet(owner_);
-        emit OperatorSet(operator_);
     }
 
     modifier onlyOwner() {
@@ -90,10 +98,40 @@ contract OldKeyTax {
         emit Funded(coin, msg.sender, rest, cut);
     }
 
+    /// @notice The 32-byte message the post-quantum key signs to approve a day's list.
+    function dayDigest(address coin, uint32 day, bytes32 root, uint256 shares, uint256 bonus) public view returns (bytes32) {
+        return keccak256(abi.encode(DAY_TAG, block.chainid, address(this), coin, day, root, shares, bonus));
+    }
+
+    /// @notice The message the current post-quantum key signs to hand over to a new key.
+    function rotateDigest(bytes32 newKey) public view returns (bytes32) {
+        return keccak256(abi.encode(ROTATE_TAG, block.chainid, address(this), newKey, pqNonce));
+    }
+
+    /// @notice Set the post-quantum key. The owner sets the first one; after that only the
+    /// current post-quantum key can approve a new one, so the owner's ECDSA key cannot take over.
+    function setPqKey(bytes32 newKey, bytes calldata sig) external {
+        if (pqKey == bytes32(0)) {
+            if (msg.sender != owner) revert NotOwner();
+        } else if (!_pqValid(rotateDigest(newKey), sig)) {
+            revert BadSignature();
+        }
+        pqKey = newKey;
+        emit PqKeySet(newKey, ++pqNonce);
+    }
+
+    function _pqValid(bytes32 message, bytes calldata sig) internal view returns (bool) {
+        if (sig.length != SLH_DSA_SIG_LEN) return false;
+        (bool ok, bytes memory out) = SLH_DSA_VERIFIER.staticcall(abi.encodePacked(pqKey, message, sig));
+        return ok && out.length == 32 && abi.decode(out, (uint256)) == 1;
+    }
+
     /// @notice Publish a day's list. `shares` is drawn from the open pool and `bonus` from the
     /// bonus pot (capped at 1/7 of it). Each leaf is (coin, day, account, share, bonus).
-    function postDay(address coin, uint32 day, bytes32 root, uint256 shares, uint256 bonus) external {
-        if (msg.sender != operator) revert NotOperator();
+    /// Anyone may submit it; only a valid post-quantum signature over dayDigest makes it count.
+    function postDay(address coin, uint32 day, bytes32 root, uint256 shares, uint256 bonus, bytes calldata sig) external {
+        if (pqKey == bytes32(0)) revert NoPqKey();
+        if (!_pqValid(dayDigest(coin, day, root, shares, bonus), sig)) revert BadSignature();
         Pool storage p = pools[coin];
         if (day <= p.lastDay) revert DayNotNew();
         if (shares > p.open || bonus > p.bonus / BONUS_RELEASE_DIVISOR) revert TooMuch();
@@ -142,11 +180,6 @@ contract OldKeyTax {
         cutOwed = 0;
         (bool ok,) = to.call{value: amount}("");
         if (!ok) revert PayFailed();
-    }
-
-    function setOperator(address operator_) external onlyOwner {
-        operator = operator_;
-        emit OperatorSet(operator_);
     }
 
     function setOwner(address owner_) external onlyOwner {
