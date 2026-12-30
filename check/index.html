@@ -165,7 +165,7 @@ async function runCheck() {
 
     $('countCard').style.display = '';
     $('count').textContent = upgraded.length.toLocaleString();
-    $('countNote').textContent = (reachedStart ? 'Counted from the network itself, up to block ' : 'At least this many (count was stopped early), up to block ') + latest.toLocaleString();
+    $('countNote').textContent = (reachedStart ? 'Wallets that switched off their old key in the last ~8 hours, up to block ' : 'At least this many (count was stopped early), up to block ') + latest.toLocaleString();
     log('UPGRADED NOW: ' + upgraded.length);
     log('sample: ' + upgraded.slice(0, 8).join(', '));
     if (upgraded[0]) $('addr').value = upgraded[0];
