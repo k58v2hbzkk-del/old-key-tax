@@ -101,28 +101,55 @@ const hex = n => '0x' + n.toString(16);
 
 async function isDisabled(a) { const r = await call(SEL.isDisabled + pad(a)); return BigInt(r) === 1n; }
 
-async function scanLogs(from, to) {
-  const state = new Map(); let step = 50000, at = from, done = 0, total = to - from + 1;
-  while (at <= to) {
-    const end = Math.min(at + step - 1, to);
+// The public RPC answers eth_getLogs for at most 100 blocks, so ask for many 100-block
+// windows in one batched request, newest first.
+async function rpcBatch(calls) {
+  let lastErr;
+  for (let tries = 0; tries < RPCS.length * 2; tries++) {
+    const url = RPCS[rpcIndex % RPCS.length];
     try {
-      const logs = await rpc('eth_getLogs', [{ address: POLICY, fromBlock: hex(at), toBlock: hex(end), topics: [[TOPIC.disabled, TOPIC.enabled]] }]);
-      for (const l of logs) {
-        const who = '0x' + l.topics[1].slice(26);
-        state.set(who, l.topics[0] === TOPIC.disabled);
-      }
-      done += end - at + 1; at = end + 1;
-      $('prog').style.width = Math.round(done / total * 100) + '%';
-      if (step < 50000) step = Math.min(50000, step * 2);
-    } catch (e) {
-      if (step <= 500) throw e;
-      step = Math.floor(step / 4);
-    }
+      const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(calls.map((c, i) => ({ jsonrpc: '2.0', id: i, method: c[0], params: c[1] }))) });
+      const j = await r.json();
+      if (!Array.isArray(j)) throw new Error((j.error && j.error.message) || 'batch not supported');
+      j.sort((a, b) => a.id - b.id);
+      const bad = j.find(x => x.error);
+      if (bad) throw new Error(bad.error.message || JSON.stringify(bad.error));
+      return j.map(x => x.result);
+    } catch (e) { lastErr = e; rpcIndex++; await new Promise(r => setTimeout(r, 600)); }
   }
-  return state;
+  throw lastErr;
 }
 
-$('run').onclick = async () => {
+let stopScan = false;
+async function scanLogs(from, to) {
+  const state = new Map(); const WIN = 100; let batch = 40; let hi = to; const total = to - from + 1; let windows = 0;
+  while (hi >= from && !stopScan) {
+    const calls = [];
+    for (let k = 0; k < batch && hi >= from; k++) {
+      const lo = Math.max(from, hi - WIN + 1);
+      calls.push(['eth_getLogs', [{ address: POLICY, fromBlock: hex(lo), toBlock: hex(hi), topics: [[TOPIC.disabled, TOPIC.enabled]] }]]);
+      hi = lo - 1;
+    }
+    let res;
+    try { res = await rpcBatch(calls); }
+    catch (e) {
+      if (batch > 5) { hi += calls.length * WIN; hi = Math.min(hi, to); batch = Math.max(5, Math.floor(batch / 2)); continue; }
+      throw e;
+    }
+    // Newest first: keep only the latest event per wallet.
+    for (const logs of res) {
+      const sorted = (logs || []).slice().sort((a, b) => parseInt(b.blockNumber, 16) - parseInt(a.blockNumber, 16) || parseInt(b.logIndex, 16) - parseInt(a.logIndex, 16));
+      for (const l of sorted) { const who = '0x' + l.topics[1].slice(26); if (!state.has(who)) state.set(who, l.topics[0] === TOPIC.disabled); }
+    }
+    windows += calls.length;
+    $('prog').style.width = Math.round((to - hi) / total * 100) + '%';
+    if (windows % 400 < batch) log(`… down to block ${hi.toLocaleString()} · ${[...state.values()].filter(Boolean).length} upgraded so far`);
+  }
+  return { state, reachedStart: hi < from, stoppedAt: hi };
+}
+
+async function runCheck() {
   $('run').disabled = true; $('checks').innerHTML = ''; lines.length = 0; $('prog').style.width = '0';
   log('Old Key Tax live check · ' + new Date().toISOString());
   try {
@@ -141,10 +168,11 @@ $('run').onclick = async () => {
     check(wl.toLowerCase() === EXPECTED_WHITELIST, 'It points to the approved-wallets list', wl);
 
     log('scanning blocks ' + START_BLOCK + ' to ' + latest + ' …');
-    const state = await scanLogs(START_BLOCK, latest);
+    stopScan = false; $('run').textContent = 'Stop counting'; $('run').disabled = false; $('run').onclick = () => { stopScan = true; };
+    const { state, reachedStart, stoppedAt } = await scanLogs(START_BLOCK, latest);
     const upgraded = [...state].filter(([, d]) => d).map(([a]) => a);
     const reverted = [...state].filter(([, d]) => !d).length;
-    check(true, 'Read every switch-off from the network', `${state.size} wallets touched it, ${reverted} switched back on`);
+    check(reachedStart ? true : null, reachedStart ? 'Read every switch-off from the network' : 'Counted part of the history', (reachedStart ? '' : `stopped at block ${stoppedAt.toLocaleString()} · `) + `${state.size} wallets touched it, ${reverted} switched back on`);
 
     // Spot-check a sample against the live record
     const sample = upgraded.slice(0, 5); let agree = 0;
@@ -153,15 +181,16 @@ $('run').onclick = async () => {
 
     $('countCard').style.display = '';
     $('count').textContent = upgraded.length.toLocaleString();
-    $('countNote').textContent = 'Counted from the network itself, block ' + latest.toLocaleString();
+    $('countNote').textContent = (reachedStart ? 'Counted from the network itself, up to block ' : 'At least this many (count was stopped early), up to block ') + latest.toLocaleString();
     log('UPGRADED NOW: ' + upgraded.length);
     log('sample: ' + upgraded.slice(0, 8).join(', '));
     if (upgraded[0]) $('addr').value = upgraded[0];
   } catch (e) {
     check(false, 'The check stopped', String(e.message || e));
   }
-  $('run').disabled = false;
-};
+  $('run').disabled = false; $('run').textContent = 'Run the check'; $('run').onclick = runCheck;
+}
+$('run').onclick = runCheck;
 
 $('one').onclick = async () => {
   const a = $('addr').value.trim();
