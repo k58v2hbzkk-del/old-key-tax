@@ -53,7 +53,7 @@ const log = (t) => { $('log').textContent = ($('log').textContent === 'Waiting.'
 const pad = (a) => a.toLowerCase().replace('0x', '').padStart(64, '0');
 const okb = (wei) => (Number(wei) / 1e18).toFixed(6) + ' OKB';
 const short = (a) => a.slice(0, 6) + '…' + a.slice(-4);
-const data = () => BYTECODE + pad(POLICY) + pad(OWNER) + pad(OWNER); // policy, owner, operator
+const data = () => BYTECODE + pad(POLICY) + pad(OWNER); // policy, owner
 
 $('connect').onclick = async () => {
   try {
