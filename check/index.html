@@ -143,7 +143,7 @@ async function scanLogs(from, to) {
       for (const l of sorted) { const who = '0x' + l.topics[1].slice(26); if (!state.has(who)) state.set(who, l.topics[0] === TOPIC.disabled); }
     }
     windows += calls.length;
-    $('prog').style.width = Math.round((to - hi) / total * 100) + '%';
+    const pct = Math.round((to - hi) / total * 100); $('prog').style.width = pct + '%'; if (!stopScan) $('run').textContent = `Stop counting · ${pct}% · ${[...state.values()].filter(Boolean).length} found`;
     if (windows % 400 < batch) log(`… down to block ${hi.toLocaleString()} · ${[...state.values()].filter(Boolean).length} upgraded so far`);
   }
   return { state, reachedStart: hi < from, stoppedAt: hi };
