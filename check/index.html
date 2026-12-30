@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Old Key Tax · X Layer upgrade check</title>
+<style>
+  :root { --bg:#0b0a08; --card:#15130f; --line:#2a251c; --gold:#d9b25f; --text:#efe9dc; --dim:#9c927f; --ok:#7fc97f; --bad:#e07a5f; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.5 -apple-system, system-ui, "Segoe UI", sans-serif; }
+  main { max-width:560px; margin:0 auto; padding:24px 16px 48px; }
+  h1 { font-size:22px; margin:0 0 4px; }
+  h1 span { color:var(--gold); }
+  p.lead { color:var(--dim); margin:0 0 20px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:16px; margin-bottom:14px; }
+  button { width:100%; background:var(--gold); color:#1a1408; border:0; border-radius:10px; padding:14px; font-size:16px; font-weight:700; }
+  button:disabled { opacity:.5; }
+  button.ghost { background:transparent; color:var(--gold); border:1px solid var(--gold); margin-top:10px; }
+  .row { display:flex; gap:10px; align-items:flex-start; padding:8px 0; border-top:1px solid var(--line); }
+  .row:first-child { border-top:0; }
+  .dot { width:18px; flex:0 0 18px; text-align:center; }
+  .row small { display:block; color:var(--dim); word-break:break-all; }
+  input { width:100%; background:#0f0d0a; color:var(--text); border:1px solid var(--line); border-radius:10px; padding:12px; font-size:15px; margin-bottom:10px; }
+  .big { font-size:28px; font-weight:800; color:var(--gold); }
+  .ok { color:var(--ok); } .bad { color:var(--bad); }
+  #log { white-space:pre-wrap; font:12px/1.45 ui-monospace, Menlo, monospace; color:var(--dim); max-height:220px; overflow:auto; }
+  .bar { height:6px; background:var(--line); border-radius:3px; overflow:hidden; margin-top:8px; }
+  .bar i { display:block; height:100%; width:0; background:var(--gold); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Old Key Tax · <span>live check</span></h1>
+  <p class="lead">Reads X Layer mainnet directly from your phone: is the record of upgraded wallets there, and how many wallets have really switched off their old key? Nothing is signed and no wallet is connected.</p>
+
+  <div class="card">
+    <button id="run">Run the check</button>
+    <div class="bar"><i id="prog"></i></div>
+  </div>
+
+  <div class="card" id="checks"></div>
+
+  <div class="card" id="countCard" style="display:none">
+    <div class="big" id="count">–</div>
+    <div>wallets have switched off their old key right now</div>
+    <small style="color:var(--dim)" id="countNote"></small>
+  </div>
+
+  <div class="card">
+    <input id="addr" placeholder="Paste any X Layer wallet (0x…)" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <button id="one" class="ghost">Check this wallet</button>
+    <div id="oneOut" style="margin-top:10px"></div>
+  </div>
+
+  <div class="card">
+    <button id="copy" class="ghost" style="margin-top:0">Copy results</button>
+    <div id="log"></div>
+  </div>
+</main>
+<script>
+// X Layer mainnet. EoaPolicy is the system contract X Layer uses to mark accounts
+// whose old (ECDSA) key is switched off. Address from public trackers; this page checks it.
+const RPCS = ['https://rpc.xlayer.tech', 'https://xlayerrpc.okx.com'];
+const POLICY = '0x97cfa1f04861fec1d3093caae908261fbe4e61ae';
+const EXPECTED_WHITELIST = '0x842b95cb7bbdaff598c2b4116db6b589811105da';
+const START_BLOCK = 79227000; // mainnet activation height from the xlayer-reth release
+const SEL = { enabled: '0x238dafe0', isDisabled: '0x38729d14', whitelist: '0xa026900c' };
+const TOPIC = {
+  disabled: '0x9f2eec72ebfa4a773c5f04dcd4148775e2e453b11c344d5eaf7b4bec1539b641',
+  enabled:  '0xf0ac627748f60adcf1d4d0f4df7d44adc5c247455e0d06f8f93f53cdba3f64a5',
+};
+
+const $ = id => document.getElementById(id);
+const lines = [];
+function log(s) { lines.push(s); $('log').textContent = lines.join('\n'); $('log').scrollTop = 1e9; }
+function check(ok, title, detail) {
+  const d = document.createElement('div'); d.className = 'row';
+  d.innerHTML = `<div class="dot ${ok === null ? '' : ok ? 'ok' : 'bad'}">${ok === null ? '…' : ok ? '✓' : '✗'}</div><div>${title}<small>${detail || ''}</small></div>`;
+  $('checks').appendChild(d);
+  log(`${ok === null ? '[..]' : ok ? '[OK]' : '[NO]'} ${title}${detail ? ' — ' + detail : ''}`);
+}
+
+let rpcIndex = 0;
+async function rpc(method, params) {
+  let lastErr;
+  for (let tries = 0; tries < RPCS.length * 2; tries++) {
+    const url = RPCS[rpcIndex % RPCS.length];
+    try {
+      const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) });
+      const j = await r.json();
+      if (j.error) throw new Error(j.error.message || JSON.stringify(j.error));
+      return j.result;
+    } catch (e) { lastErr = e; if (!/range|limit|too many|exceed|block/i.test(String(e.message))) rpcIndex++; else throw e; }
+  }
+  throw lastErr;
+}
+const call = (data) => rpc('eth_call', [{ to: POLICY, data }, 'latest']);
+const pad = a => a.toLowerCase().replace(/^0x/, '').padStart(64, '0');
+const hex = n => '0x' + n.toString(16);
+
+async function isDisabled(a) { const r = await call(SEL.isDisabled + pad(a)); return BigInt(r) === 1n; }
+
+async function scanLogs(from, to) {
+  const state = new Map(); let step = 50000, at = from, done = 0, total = to - from + 1;
+  while (at <= to) {
+    const end = Math.min(at + step - 1, to);
+    try {
+      const logs = await rpc('eth_getLogs', [{ address: POLICY, fromBlock: hex(at), toBlock: hex(end), topics: [[TOPIC.disabled, TOPIC.enabled]] }]);
+      for (const l of logs) {
+        const who = '0x' + l.topics[1].slice(26);
+        state.set(who, l.topics[0] === TOPIC.disabled);
+      }
+      done += end - at + 1; at = end + 1;
+      $('prog').style.width = Math.round(done / total * 100) + '%';
+      if (step < 50000) step = Math.min(50000, step * 2);
+    } catch (e) {
+      if (step <= 500) throw e;
+      step = Math.floor(step / 4);
+    }
+  }
+  return state;
+}
+
+$('run').onclick = async () => {
+  $('run').disabled = true; $('checks').innerHTML = ''; lines.length = 0; $('prog').style.width = '0';
+  log('Old Key Tax live check · ' + new Date().toISOString());
+  try {
+    const chain = parseInt(await rpc('eth_chainId', []), 16);
+    check(chain === 196, 'Connected to X Layer mainnet', 'chain id ' + chain);
+    const latest = parseInt(await rpc('eth_blockNumber', []), 16);
+    log('latest block ' + latest);
+
+    const code = await rpc('eth_getCode', [POLICY, 'latest']);
+    check(code && code.length > 2, 'Upgrade record contract exists', POLICY);
+
+    const en = BigInt(await call(SEL.enabled)) === 1n;
+    check(en, 'Old-key switch is turned on for the network', en ? 'enabled() = true' : 'enabled() = false');
+
+    const wl = '0x' + (await call(SEL.whitelist)).slice(26);
+    check(wl.toLowerCase() === EXPECTED_WHITELIST, 'It points to the approved-wallets list', wl);
+
+    log('scanning blocks ' + START_BLOCK + ' to ' + latest + ' …');
+    const state = await scanLogs(START_BLOCK, latest);
+    const upgraded = [...state].filter(([, d]) => d).map(([a]) => a);
+    const reverted = [...state].filter(([, d]) => !d).length;
+    check(true, 'Read every switch-off from the network', `${state.size} wallets touched it, ${reverted} switched back on`);
+
+    // Spot-check a sample against the live record
+    const sample = upgraded.slice(0, 5); let agree = 0;
+    for (const a of sample) if (await isDisabled(a)) agree++;
+    check(sample.length > 0 && agree === sample.length, 'Live record agrees with the history', `${agree} of ${sample.length} sampled wallets confirmed`);
+
+    $('countCard').style.display = '';
+    $('count').textContent = upgraded.length.toLocaleString();
+    $('countNote').textContent = 'Counted from the network itself, block ' + latest.toLocaleString();
+    log('UPGRADED NOW: ' + upgraded.length);
+    log('sample: ' + upgraded.slice(0, 8).join(', '));
+    if (upgraded[0]) $('addr').value = upgraded[0];
+  } catch (e) {
+    check(false, 'The check stopped', String(e.message || e));
+  }
+  $('run').disabled = false;
+};
+
+$('one').onclick = async () => {
+  const a = $('addr').value.trim();
+  if (!/^0x[0-9a-fA-F]{40}$/.test(a)) { $('oneOut').innerHTML = '<span class="bad">That isn’t a wallet address.</span>'; return; }
+  $('oneOut').textContent = 'Checking…';
+  try {
+    const d = await isDisabled(a);
+    $('oneOut').innerHTML = d ? '<span class="ok">Upgraded: its old key is switched off.</span>' : '<span class="bad">Still on the old key.</span>';
+    log('wallet ' + a + ' → ' + (d ? 'UPGRADED' : 'old key'));
+  } catch (e) { $('oneOut').innerHTML = '<span class="bad">' + (e.message || e) + '</span>'; }
+};
+
+$('copy').onclick = async () => {
+  try { await navigator.clipboard.writeText(lines.join('\n')); $('copy').textContent = 'Copied ✓'; }
+  catch { $('copy').textContent = 'Select the text below and copy it'; }
+};
+</script>
+</body>
+</html>
