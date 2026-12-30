@@ -4,7 +4,7 @@ import { makeTree } from './tree.js';
 
 export { getAddress, parseEther, formatEther };
 export const TAX = '0x8ddeb78546cd0be9fe334583c6558b864feeb838';
-export const EXPLORER = 'https://www.okx.com/web3/explorer/xlayer';
+export const EXPLORER = 'https://web3.okx.com/explorer/x-layer';
 export const chain = { id: 196, name: 'X Layer', nativeCurrency: { name: 'OKB', symbol: 'OKB', decimals: 18 }, rpcUrls: { default: { http: ['https://rpc.xlayer.tech'] } } };
 export const abi = parseAbi([
   'function fund(address coin) payable',
