@@ -1,0 +1,17 @@
+{
+  "name": "old-key-tax",
+  "version": "0.1.0",
+  "description": "Coin fee rewards on X Layer: wallets that switched off their old key get the full share; old-key wallets get half.",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "scripts": { "build": "hardhat build", "test": "hardhat test" },
+  "devDependencies": {
+    "@nomicfoundation/hardhat-toolbox-viem": "^5.0.7",
+    "@openzeppelin/contracts": "^5.6.1",
+    "hardhat": "^3.20.0",
+    "solc": "0.8.27",
+    "typescript": "^6.0.3",
+    "viem": "2.55.19"
+  }
+}
