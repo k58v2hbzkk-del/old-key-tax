@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Old Key Tax · control</title><link rel="stylesheet" href="../app/style.css"></head>
+<title>Old Key Tax · control</title><link rel="stylesheet" href="../app/style.css?v=4"></head>
 <body><main>
 <nav><a href="../">Home</a><a href="../claim/">Claim</a></nav>
 <h1>Old Key Tax · <em>control</em></h1>
@@ -60,8 +60,8 @@
 </div>
 </main>
 <script type="module">
-import { connect, read, send, addr, short, okb, parseEther, tree, txLink, errText, TAX } from '../app/okt.js';
-import { slh } from '../app/pq.js';
+import { connect, read, send, addr, short, okb, parseEther, tree, txLink, errText, TAX } from '../app/okt.js?v=4';
+import { slh } from '../app/pq.js?v=4';
 const $ = (id) => document.getElementById(id);
 let me = null, wallet = null, plan = null, pq = null;
 const SEED_KEY = 'oldKeyTax.pqSeed.' + TAX;

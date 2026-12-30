@@ -1,6 +1,6 @@
 // Shared code for the Old Key Tax pages: chain, contract, wallet connection, daily list rules.
-import { createPublicClient, createWalletClient, custom, http, fallback, parseAbi, keccak256, encodeAbiParameters, concat, getAddress, parseEther, formatEther } from './viem.js';
-import { makeTree } from './tree.js';
+import { createPublicClient, createWalletClient, custom, http, fallback, parseAbi, keccak256, encodeAbiParameters, concat, getAddress, parseEther, formatEther } from './viem.js?v=4';
+import { makeTree } from './tree.js?v=4';
 
 export { getAddress, parseEther, formatEther };
 export const TAX = '0x662efd1e34b744d7a28eea3d74fbdfdb758b7549';
