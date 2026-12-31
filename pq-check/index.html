@@ -32,7 +32,13 @@ $('sbt').onclick = async () => {
   $('sbtMsg').textContent = 'Reading the launchpad code…';
   try {
     const code = (await pub.getCode({ address: FACTORY })).slice(2); const found = new Set();
-    for (let i = 0; i < code.length - 42; i += 2) if (code.slice(i, i + 2) === '73') { const a = '0x' + code.slice(i + 2, i + 42); if (!/^0x0+$/.test(a) && !/^0xf{40}$/i.test(a)) found.add(a); }
+    const add = (a) => { if (!/^0x0+$/.test(a) && !/^0xf{40}$/i.test(a) && !/^0x0{8}/.test(a)) found.add(a); };
+    // Addresses written into the code: PUSH20 (0x73) and immutables as PUSH32 (0x7f) with 12 zero bytes in front.
+    for (let i = 0; i < code.length - 66; i += 2) {
+      const op = code.slice(i, i + 2);
+      if (op === '73') add('0x' + code.slice(i + 2, i + 42));
+      if (op === '7f' && code.slice(i + 2, i + 26) === '0'.repeat(24)) add('0x' + code.slice(i + 26, i + 66));
+    }
     const rows = [];
     for (const a of found) {
       const c = await pub.getCode({ address: a }).catch(() => '0x'); if (!c || c === '0x') continue;
