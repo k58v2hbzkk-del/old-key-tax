@@ -1,11 +1,43 @@
 # Old Key Tax
 
-A coin's trading fees are shared with its holders every day. Wallets that have switched off their old key on X Layer get their full share. Wallets still on the old key get half, and the other half goes to the upgraded ones.
+**Holder rewards for X Layer coins that pay upgraded wallets in full and old-key wallets half.** A coin creator sends part of the coin's fees to Old Key Tax. Every day the fees are shared among holders. When a holder claims, the contract asks X Layer's own record whether that wallet has switched off its old (ECDSA) key. Upgraded: full share plus a bonus. Still on the old key: half, and the other half goes to upgraded wallets. Nobody deposits anything.
 
-Built for the X Layer × Pump.fun Post-Quantum Ecosystem Hackathon. Work in progress.
+Built for the **X Layer × Pump.fun Post-Quantum Ecosystem Hackathon**, solo, by [@Tajudeen](https://x.com/Tajudeen).
 
-- [Live check](check/): reads X Layer mainnet's record of upgraded wallets from your browser.
+**Real result:** on X Layer mainnet, a daily list approved by a post-quantum SLH-DSA signature paid a wallet still on the old key exactly half of its share ([claim 0x8190…0139](https://web3.okx.com/explorer/x-layer/tx/0x8190517c5a04853f939e0547dd23bba573ebe5835ff606ba1b913b09ca2b0139)).
 
+| So far | |
+|---|---|
+| Contract on mainnet | [`0x662e…7549`](https://web3.okx.com/explorer/x-layer/address/0x662efd1e34b744d7a28eea3d74fbdfdb758b7549) |
+| Wallets that switched off their old key in an 8-hour window (30 Dec), read from EoaPolicy | 50 (1 switched back) |
+| Cheating attempts refused by the live contract | 9 of 9 |
+| Automated tests | 20 passing |
+
+**Try it (no wallet needed):** [check any wallet](https://k58v2hbzkk-del.github.io/old-key-tax/) · [try to cheat it](https://k58v2hbzkk-del.github.io/old-key-tax/cheat/) · [check X Layer's quantum-safe verifier yourself](https://k58v2hbzkk-del.github.io/old-key-tax/pq-check/) · [count a coin's holders](https://k58v2hbzkk-del.github.io/old-key-tax/count/)
+
+## For judges
+
+| Criterion | What we did | Proof |
+|---|---|---|
+| **Post-quantum integration** | 1) Every claim reads X Layer's **EoaPolicy** (`isEoaSignDisabled`) on-chain and decides full or half from it. 2) Daily lists count only with an **SLH-DSA-SHA2-128s** signature made with OKX's `xlayer-pqc` SDK and checked by X Layer's verifier precompile `0x786c…0101`; no ECDSA key can post a list. 3) After the first key is set, only the current post-quantum key can hand over to a new one, so the owner's ECDSA wallet cannot take over. | [pq claim](https://web3.okx.com/explorer/x-layer/tx/0x8190517c5a04853f939e0547dd23bba573ebe5835ff606ba1b913b09ca2b0139) · [pq-signed list](https://web3.okx.com/explorer/x-layer/tx/0xb7e94edfd2eaa3a1a7605753f4d774bef2ab7c01985aa08cbb9e21f34dfbb395) · [verifier check page](https://k58v2hbzkk-del.github.io/old-key-tax/pq-check/) · [`contracts/OldKeyTax.sol`](contracts/OldKeyTax.sol) |
+| **Commercialization** | Users: holders of X Layer coins (they earn more by upgrading) and coin creators (a reason for holders to stay and upgrade). Model: 3% of every amount funded. It runs without a server: the contract holds the money, lists are public and signed. | [`fund()` cut](contracts/OldKeyTax.sol) · [control page](https://k58v2hbzkk-del.github.io/old-key-tax/run/) |
+| **User and onchain activity** | Every reward pushes a holder to switch off their old key on X Layer, which is exactly the upgrade X Layer wants. The free checker shows any wallet what it loses on the old key. | [checker](https://k58v2hbzkk-del.github.io/old-key-tax/) · mainnet transactions below |
+| **Completeness and UX** | Phone-first pages for every role: check a wallet, claim, fund and post (creator), count holders, judge tests. Tested end to end in a browser on a local chain and on mainnet. | [`test/`](test/) · pages above |
+
+## How the daily list is fair
+
+- Each holder counts with the **lowest** balance they held at 6 random check points in the day, so buying just before a check and selling after earns nothing.
+- The check points come from the hash of the day's last block, so anyone can recompute them. The [count page](https://k58v2hbzkk-del.github.io/old-key-tax/count/) reads the coin's transfers straight from X Layer and anyone gets the same list.
+- Splitting coins over many wallets earns the same total, and every old-key wallet in the split loses half.
+- Pools and other contracts are left out; upgraded wallets (EIP-7702 accounts) are kept.
+- At most one seventh of the bonus pot can be paid in a day, and rewards unclaimed after 7 days go to the bonus pot.
+
+## Limits (honest)
+
+- The contract is not audited.
+- The daily list is made off-chain. It is public, signed with the post-quantum key, and anyone can rebuild it, but someone has to post it each day.
+- X Layer's free public RPC reads only 100 blocks per request, so counting an old coin's full history from a phone is slow; saved progress makes later counts read only new blocks.
+- So far the mainnet pools are test pools funded by the owner; no outside coin creator has funded one yet.
 
 ## Live on X Layer mainnet
 
