@@ -42,6 +42,7 @@
   .result.old { display:block; background:rgba(229,138,107,.08); border:1px solid rgba(229,138,107,.35); }
   .result.err { display:block; background:#1a1410; border:1px solid var(--line); color:var(--dim); }
   .result b.big { display:block; font-size:24px; letter-spacing:-.02em; margin-bottom:4px; }
+  .share { display:block; margin-top:14px; text-align:center; padding:12px; border-radius:10px; border:1px solid var(--gold); color:var(--gold); text-decoration:none; font-weight:700; }
   .up b.big { color:var(--ok); } .old b.big { color:var(--bad); }
   @keyframes rise { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:none; } }
 
@@ -139,8 +140,11 @@ $('go').onclick = async () => {
   res.className = 'result err'; res.textContent = 'Asking X Layer…';
   try {
     const up = BigInt(await call(SEL.isUpgraded + pad(a))) === 1n;
-    if (up) { res.className = 'result up'; res.innerHTML = '<b class="big">Upgraded ✓</b>This wallet has switched off its old key. It gets its full share of every Old Key Tax reward, plus a cut of the bonus pot.'; }
-    else { res.className = 'result old'; res.innerHTML = '<b class="big">Still on the old key</b>This wallet loses half of every Old Key Tax reward to upgraded wallets. Switch off the old key with OKX Wallet\'s post-quantum upgrade to get the full share.'; }
+    const site = 'https://k58v2hbzkk-del.github.io/old-key-tax/';
+    const text = up ? 'My X Layer wallet already switched off its old key, so it gets full Old Key Tax rewards. Is yours still on the old key?' : 'My X Layer wallet is still on the old key, so it gets only half of Old Key Tax rewards. Check yours:';
+    const share = `<a class="share" target="_blank" href="https://x.com/intent/post?text=${encodeURIComponent(text)}&url=${encodeURIComponent(site)}">Share my result on X</a>`;
+    if (up) { res.className = 'result up'; res.innerHTML = '<b class="big">Upgraded ✓</b>This wallet has switched off its old key. It gets its full share of every Old Key Tax reward, plus a cut of the bonus pot.' + share; }
+    else { res.className = 'result old'; res.innerHTML = '<b class="big">Still on the old key</b>This wallet loses half of every Old Key Tax reward to upgraded wallets. Switch off the old key with OKX Wallet\'s post-quantum upgrade to get the full share.' + share; }
   } catch (e) { res.className = 'result err'; res.textContent = 'Couldn\'t reach X Layer right now (' + (e.message || e) + '). Try again in a moment.'; }
 };
 $('w').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('go').click(); });
