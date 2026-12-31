@@ -13,13 +13,35 @@
   <div class="kv"><b>Wrong message → X Layer says</b><span id="c">—</span></div>
   <div id="msg" class="msg"></div>
 </div>
+<div class="card">
+  <h2>Find X Layer's post-quantum badge</h2>
+  <p class="sub">The PQ Future launchpad on X Layer only lets wallets that hold the post-quantum badge (PQSBT) create or trade. This reads that launchpad's code from mainnet and names the badge contract it checks.</p>
+  <button class="ghost" id="sbt">Find the badge</button>
+  <div id="sbtMsg" class="msg" style="word-break:break-all"></div>
+</div>
 </main>
 <script type="module">
 import { slh } from '../app/pq.js?v=4';
-import { pub } from '../app/okt.js?v=5';
+import { pub } from '../app/okt.js?v=6';
 const $ = (id) => document.getElementById(id);
 const ask = async (input) => slh.decodeOutput(await pub.call({ to: slh.SLH_DSA_PRECOMPILE_ADDRESS_HEX, data: slh.toHex(input) }).then((r) => r.data || '0x' + '0'.repeat(64)));
 const say = (v, want) => v === want ? `<span class="ok">${v ? 'valid' : 'invalid'} ✓</span>` : `<span class="bad">${v ? 'valid' : 'invalid'} ✗ (expected ${want ? 'valid' : 'invalid'})</span>`;
+const FACTORY = '0xa374B6995F563809c117736975546a60b71e0409';
+const NFT = [{ name: 'name', type: 'function', stateMutability: 'view', inputs: [], outputs: [{ type: 'string' }] }, { name: 'symbol', type: 'function', stateMutability: 'view', inputs: [], outputs: [{ type: 'string' }] }, { name: 'totalSupply', type: 'function', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint256' }] }];
+$('sbt').onclick = async () => {
+  $('sbtMsg').textContent = 'Reading the launchpad code…';
+  try {
+    const code = (await pub.getCode({ address: FACTORY })).slice(2); const found = new Set();
+    for (let i = 0; i < code.length - 42; i += 2) if (code.slice(i, i + 2) === '73') { const a = '0x' + code.slice(i + 2, i + 42); if (!/^0x0+$/.test(a) && !/^0xf{40}$/i.test(a)) found.add(a); }
+    const rows = [];
+    for (const a of found) {
+      const c = await pub.getCode({ address: a }).catch(() => '0x'); if (!c || c === '0x') continue;
+      const [nm, sy, ts] = await Promise.all(['name', 'symbol', 'totalSupply'].map((f) => pub.readContract({ address: a, abi: NFT, functionName: f }).catch(() => null)));
+      rows.push(`${a} · ${nm || '?'} · ${sy || '?'} · supply ${ts === null ? '?' : ts.toString()}`);
+    }
+    $('sbtMsg').textContent = rows.length ? 'Contracts the launchpad points to:\n' + rows.join('\n') + '\n\nCopy this and send it to Claude.' : 'No contract addresses found in the launchpad code.';
+  } catch (e) { $('sbtMsg').textContent = 'Stopped: ' + (e.shortMessage || e.message || e); }
+};
 $('go').onclick = async () => {
   $('go').disabled = true; $('msg').textContent = 'Signing on your phone (a few seconds)…';
   try {
