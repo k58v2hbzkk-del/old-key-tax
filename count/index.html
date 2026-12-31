@@ -11,7 +11,7 @@
   <div id="found" class="msg" style="margin-bottom:10px"></div>
   <div id="pick" class="msg" style="margin-bottom:10px;word-break:break-all"></div>
   <label>Coin on X Layer</label>
-  <input id="coin" value="0x5c8a4613fb70f5e685e714fef1f14dee82b88ee0" autocomplete="off" autocapitalize="off" spellcheck="false">
+  <input id="coin" value="" autocomplete="off" autocapitalize="off" spellcheck="false">
   <label>Start reading from block (optional: leave empty to find when the coin was made)</label>
   <input id="from" inputmode="numeric" placeholder="auto">
   <button id="go">Count holders</button>
@@ -67,6 +67,8 @@ async function scan(coin, from, to) {
 }
 
 $('stop').onclick = () => { stop = true; };
+// A link can carry the coin and the block to start reading from: ?coin=0x…&from=123
+{ const q = new URLSearchParams(location.search); if (q.get('coin')) $('coin').value = q.get('coin'); if (q.get('from')) $('from').value = q.get('from'); }
 
 // Look at the last ~hour of X Layer, count transfers per coin, and keep coins made in the last two days.
 const ERC20 = [{ name: 'symbol', type: 'function', stateMutability: 'view', inputs: [], outputs: [{ type: 'string' }] }, { name: 'name', type: 'function', stateMutability: 'view', inputs: [], outputs: [{ type: 'string' }] }];
@@ -119,7 +121,9 @@ $('go').onclick = async () => {
     } else {
       from = Number($('from').value || 0) || await findStart(coin, end, young[coin.toLowerCase()] || 0);
       var dayStart = Math.max(from, end - DAY + 1);
-      say(`Coin made at block ${from.toLocaleString()}. Reading ${Math.ceil((end - from + 1) / WIN).toLocaleString()} chunks of history…`);
+      const chunks = Math.ceil((end - from + 1) / WIN);
+      if (chunks > 20000 && !confirm(`This coin's history is ${chunks.toLocaleString()} chunks and could take hours on a phone. Count anyway?`)) throw new Error('Stopped: this coin is too old to count quickly. Pick a newer coin.');
+      say(`Coin made at block ${from.toLocaleString()}. Reading ${chunks.toLocaleString()} chunks of history…`);
       all = await scan(coin, from, end);
       const before = all.filter((t) => t.block < dayStart); today = all.filter((t) => t.block >= dayStart);
       start = new Map(); before.sort((a, b) => a.block - b.block || a.index - b.index).forEach((t) => apply(start, t));
