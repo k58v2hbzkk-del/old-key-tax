@@ -10,6 +10,7 @@ Built for the **X Layer × Pump.fun Post-Quantum Ecosystem Hackathon**, solo, by
 |---|---|
 | Contract on mainnet | [`0x662e…7549`](https://web3.okx.com/explorer/x-layer/address/0x662efd1e34b744d7a28eea3d74fbdfdb758b7549) |
 | Wallets that switched off their old key in an 8-hour window (30 Dec), read from EoaPolicy | 50 (1 switched back) |
+| Real X Layer coin with a post-quantum signed reward list | [`0xdA4d…5321`](https://web3.okx.com/explorer/x-layer/token/0xdA4d8cee8495b30587054227A2C5f9632d7E5321): 3,943 transfers read, 8 real holders listed, 2 pools left out ([list tx](https://web3.okx.com/explorer/x-layer/tx/0x0667807f3d4e4d811969df9adaf20fab78f7d924728b615737f50f89febf0a62)) |
 | Cheating attempts refused by the live contract | 9 of 9 |
 | Automated tests | 20 passing |
 
@@ -37,7 +38,7 @@ Built for the **X Layer × Pump.fun Post-Quantum Ecosystem Hackathon**, solo, by
 - The contract is not audited.
 - The daily list is made off-chain. It is public, signed with the post-quantum key, and anyone can rebuild it, but someone has to post it each day.
 - X Layer's free public RPC reads only 100 blocks per request, so counting an old coin's full history from a phone is slow; saved progress makes later counts read only new blocks.
-- So far the mainnet pools are test pools funded by the owner; no outside coin creator has funded one yet.
+- The pools so far are funded by the owner, not by a coin's creator. The real-coin pool pays real holders of `0xdA4d…5321`, who have not been told yet; all 8 were still on the old key at posting, so each can claim half.
 
 ## Live on X Layer mainnet
 
