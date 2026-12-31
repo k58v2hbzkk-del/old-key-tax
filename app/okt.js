@@ -4,6 +4,10 @@ import { makeTree } from './tree.js?v=4';
 
 export { getAddress, parseEther, formatEther, decodeFunctionData, decodeEventLog, keccak256 };
 export const TAX = '0x662efd1e34b744d7a28eea3d74fbdfdb758b7549';
+// X Layer's post-quantum badge (PQSBT), found in the PQ Future launchpad's code, which gates on it.
+export const PQSBT = '0xb6cfcef7bfa347e9976d2a22eec6b8e48002db04';
+const BAL = [{ name: 'balanceOf', type: 'function', stateMutability: 'view', inputs: [{ type: 'address' }], outputs: [{ type: 'uint256' }] }];
+export const hasBadge = (a) => pub.readContract({ address: PQSBT, abi: BAL, functionName: 'balanceOf', args: [a] }).then((n) => n > 0n).catch(() => false);
 export const EXPLORER = 'https://web3.okx.com/explorer/x-layer';
 export const chain = { id: 196, name: 'X Layer', nativeCurrency: { name: 'OKB', symbol: 'OKB', decimals: 18 }, rpcUrls: { default: { http: ['https://rpc.xlayer.tech'] } } };
 export const abi = parseAbi([

@@ -89,6 +89,7 @@
     <li>When a holder claims, the contract asks X Layer whether that wallet has switched off its old key.</li>
     <li>Upgraded: full share, plus a bonus. Old key: half. The other half goes to a bonus pot that only upgraded wallets can receive, at most a seventh of it each day.</li>
     <li>Rewards not claimed within 7 days also go to the bonus pot.</li>
+    <li>Holders of X Layer's post-quantum badge (PQSBT) count 10% more in the daily share.</li>
   </ol>
   <div class="split" style="margin-top:12px">
     <div><b class="ok">100%</b><small>upgraded wallet gets its share + bonus</small></div>
@@ -114,6 +115,7 @@ const TAX = '0x662efd1e34b744d7a28eea3d74fbdfdb758b7549';
 const POLICY = '0x97cfa1f04861fec1d3093caae908261fbe4e61ae';
 const EXPLORER = 'https://web3.okx.com/explorer/x-layer';
 const SEL = { isUpgraded: '0x95ef84b9', policy: '0x0505c8c9', owner: '0x8da5cb5b' };
+const PQSBT = '0xb6cfcef7bfa347e9976d2a22eec6b8e48002db04';
 const $ = (id) => document.getElementById(id);
 const pad = (a) => a.toLowerCase().replace('0x', '').padStart(64, '0');
 let ri = 0;
@@ -140,11 +142,13 @@ $('go').onclick = async () => {
   res.className = 'result err'; res.textContent = 'Asking X Layer…';
   try {
     const up = BigInt(await call(SEL.isUpgraded + pad(a))) === 1n;
+    const badge = await rpc('eth_call', [{ to: PQSBT, data: '0x70a08231' + pad(a) }, 'latest']).then((r) => BigInt(r) > 0n).catch(() => false);
+    const badgeLine = '<span style="display:block;margin-top:10px;color:var(--gold)">' + (badge ? 'Holds X Layer\'s post-quantum badge (PQSBT): +10% on every share.' : 'No post-quantum badge (PQSBT) yet: badge holders get +10% on every share.') + '</span>';
     const site = 'https://k58v2hbzkk-del.github.io/old-key-tax/';
     const text = up ? 'My X Layer wallet already switched off its old key, so it gets full Old Key Tax rewards. Is yours still on the old key?' : 'My X Layer wallet is still on the old key, so it gets only half of Old Key Tax rewards. Check yours:';
     const share = `<a class="share" target="_blank" href="https://x.com/intent/post?text=${encodeURIComponent(text)}&url=${encodeURIComponent(site)}">Share my result on X</a>`;
-    if (up) { res.className = 'result up'; res.innerHTML = '<b class="big">Upgraded ✓</b>This wallet has switched off its old key. It gets its full share of every Old Key Tax reward, plus a cut of the bonus pot.' + share; }
-    else { res.className = 'result old'; res.innerHTML = '<b class="big">Still on the old key</b>This wallet loses half of every Old Key Tax reward to upgraded wallets. Switch off the old key with OKX Wallet\'s post-quantum upgrade to get the full share.' + share; }
+    if (up) { res.className = 'result up'; res.innerHTML = '<b class="big">Upgraded ✓</b>This wallet has switched off its old key. It gets its full share of every Old Key Tax reward, plus a cut of the bonus pot.' + badgeLine + share; }
+    else { res.className = 'result old'; res.innerHTML = '<b class="big">Still on the old key</b>This wallet loses half of every Old Key Tax reward to upgraded wallets. Switch off the old key with OKX Wallet\'s post-quantum upgrade to get the full share.' + badgeLine + share; }
   } catch (e) { res.className = 'result err'; res.textContent = 'Couldn\'t reach X Layer right now (' + (e.message || e) + '). Try again in a moment.'; }
 };
 $('w').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('go').click(); });

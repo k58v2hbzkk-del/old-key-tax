@@ -57,11 +57,15 @@ export function apply(bal, tr) {
 
 // Split `amount` in proportion to each holder's lowest balance. `skip` holds addresses that
 // cannot hold for themselves (pools, contracts). Remainders from rounding stay in the pool.
-export function shareOut(mins, amount, skip = new Set()) {
-  const rows = [...mins].filter(([a, b]) => b > 0n && a !== ZERO && a !== DEAD && !skip.has(a));
+// `boosted` holds addresses that hold X Layer's post-quantum badge (PQSBT): their weight counts
+// BADGE_BONUS_PCT percent more.
+export const BADGE_BONUS_PCT = 10n;
+export function shareOut(mins, amount, skip = new Set(), boosted = new Set()) {
+  const rows = [...mins].filter(([a, b]) => b > 0n && a !== ZERO && a !== DEAD && !skip.has(a))
+    .map(([a, b]) => [a, boosted.has(a) ? b + (b * BADGE_BONUS_PCT) / 100n : b, boosted.has(a)]);
   const total = rows.reduce((s, [, b]) => s + b, 0n);
   if (total === 0n) return [];
-  return rows.map(([account, b]) => ({ account, weight: b, share: (amount * b) / total }))
+  return rows.map(([account, b, badge]) => ({ account, weight: b, badge, share: (amount * b) / total }))
     .filter((r) => r.share > 0n)
     .sort((x, y) => (y.share > x.share ? 1 : y.share < x.share ? -1 : 0));
 }

@@ -36,6 +36,13 @@ describe('daily holder list', () => {
     assert.ok(rows.reduce((s: bigint, r: any) => s + r.share, 0n) <= 1001n);
   });
 
+  it('holders of the post-quantum badge get a 10% bigger weight', () => {
+    const rows = shareOut(new Map([[A, 100n], [B, 100n]]), 2100n, new Set(), new Set([A]));
+    const a = rows.find((r: any) => r.account === A), b = rows.find((r: any) => r.account === B);
+    assert.equal(a.weight, 110n); assert.equal(a.badge, true); assert.equal(b.badge, false);
+    assert.equal(a.share, 1100n); assert.equal(b.share, 1000n);
+  });
+
   it('mints and burns move supply correctly', () => {
     const { after } = lowestBalances(new Map(), [tr(1, Z, A, 50n), tr(2, A, Z, 20n)], [3]);
     assert.equal(after.get(A), 30n); assert.equal(after.has(Z), false);
